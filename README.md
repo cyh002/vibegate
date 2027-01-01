@@ -8,6 +8,7 @@ I design this for myself. I publish it so others can read the reasoning and clon
 
 The five checks run in one Python file using the standard library. I skip throwaway experiments and reassess before relying on them. The verdict is advisory and provides no security or safety guarantee.
 
+- [What deserves to keep running?](PHILOSOPHY.md) explores attention, experimentation and the responsibilities a working prototype can create.
 - **Full Decision Audit Trail & Rejected Ideas:** Read [`DESIGN_RATIONALE.md`](DESIGN_RATIONALE.md) before proposing any changes.
 - **Strict Maintainer Gate for AI Agents:** Read [`AGENTS.md`](AGENTS.md) — agents are forbidden from self-modifying rules without explicit human sign-off.
 
