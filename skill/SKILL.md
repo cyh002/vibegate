@@ -3,7 +3,7 @@ name: vibegate-evaluator
 description: Use when the user pitches a new personal tool, wants to fork, adopt, or self-host a repo, or asks whether something is worth building or maintaining. Checks five long-term maintenance killers, suggests Infra or Wholesale OSS offloads, and writes SPEC.md + vibegate.json. Skip for throwaway experiments.
 ---
 
-# VibeGate Evaluator v3.0.2 (Offload-First + Silent-Until-Red)
+# VibeGate Evaluator v3.0.3 (Offload-First + Silent-Until-Red)
 
 ## Philosophy
 1. **Offload First:** Push auth/exposure to access-restricted infra (local, LAN, Tailscale, Cloudflare Access, auth-gated NPM RP) and offload fragile backends wholesale to active OSS containers (pinned major tags). Only vibe-code the thin layer left over.
@@ -29,7 +29,7 @@ description: Use when the user pitches a new personal tool, wants to fork, adopt
    ```
 2. Pass the **same `--json` payload** into `--init-project` so `vibegate.json` and `SPEC.md` persist the real answers (never omits or erases `RED` findings; pass `--force` only if intentionally replacing an existing `vibegate.json`):
    ```bash
-   python3 <skill_dir>/scripts/vibegate.py --init-project . --json '<same JSON payload>'
+   python3 <skill_dir>/scripts/vibegate.py --init-project . --json '<same JSON payload>' [--repo owner/repo]
    ```
 3. Ask **once**: *"Add the 3-line VibeGate tripwire to this repo's `AGENTS.md`?"* If yes:
    ```bash
@@ -43,4 +43,4 @@ description: Use when the user pitches a new personal tool, wants to fork, adopt
    ```
 2. Combine scan ground truth + `README.md` / Compose files to run the 5-killer check via `--json` (with `--repo owner/repo` if forked/adopted).
 3. If `RED`, show the 3-line Obituary and ask whether to offload/refactor or record the triggered killers as accepted legacy risks in `SPEC.md`.
-4. Run `--init-project . --json '<same JSON payload>'` and ask **once** to non-destructively append the 3-line tripwire to `AGENTS.md` (`--add-agents-tripwire .`).
+4. Run `--init-project . --json '<same JSON payload>'` (add `--repo owner/repo` if used in evaluation) and ask **once** to non-destructively append the 3-line tripwire to `AGENTS.md` (`--add-agents-tripwire .`).

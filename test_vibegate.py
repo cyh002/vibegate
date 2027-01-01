@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 import vibegate
 
@@ -141,6 +142,27 @@ class TestVibeGate(unittest.TestCase):
                 rc = vibegate.main(["--scan-dir", str(d), "--ci"])
             self.assertEqual(rc, 0)
             self.assertEqual(buf.getvalue().strip(), "")
+
+    def test_b4_init_persists_live_active_upstream(self) -> None:
+        live = {"repo": "org/active", "status": "ok", "context": {"upstream_abandoned": "no"}, "signals": ["ACTIVE"]}
+        payload = json.dumps({"context": {"edits_upstream": "yes", "upstream_abandoned": "yes"}, "killers": all_no()})
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(vibegate, "inspect_github_repo", return_value=live):
+            with redirect_stdout(io.StringIO()):
+                vibegate.main(["--repo", "org/active", "--init-project", tmp, "--json", payload])
+                # Later scan has no --repo, so it depends entirely on what init saved.
+                rc = vibegate.main(["--scan-dir", tmp, "--strict"])
+            self.assertEqual(rc, 1)
+            self.assertIn("active_fork", (Path(tmp) / "SPEC.md").read_text(encoding="utf-8"))
+
+    def test_init_reports_risks_when_spec_md_exists(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            spec = Path(tmp) / "SPEC.md"
+            spec.write_text("# Mine\n", encoding="utf-8")
+            k = all_no()
+            k["raw_public_exposure"] = "yes"
+            out = vibegate.init_project(Path(tmp), "Existing", killers=k)
+            self.assertIn("raw_public_exposure", out["spec_md"])
+            self.assertEqual(spec.read_text(encoding="utf-8"), "# Mine\n")
 
 
 if __name__ == "__main__":
