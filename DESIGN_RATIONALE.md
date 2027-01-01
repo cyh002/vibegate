@@ -1,5 +1,7 @@
 # VibeGate Design Rationale & Decision Audit Trail
 
+[PHILOSOPHY.md](PHILOSOPHY.md) explains the values behind these decisions and where human judgment belongs.
+
 > **Purpose of this document:** This is the complete, intentionally verbose audit trail of *why* VibeGate exists, *how* every rule was reached, and *which ideas were deliberately rejected*. Any human or AI agent proposing a change to `vibegate.py` or `skill/SKILL.md` **must read this entire document first** so we do not re-introduce rejected bloat, soften hard boundaries, or repeat mistakes we already solved.
 
 ---
