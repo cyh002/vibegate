@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-VERSION = "3.0.3"
+VERSION = "3.0.4"
 
 AGENTS_TRIPWIRE_MARKER = "## Personal Vibe-Code Guardrail"
 AGENTS_TRIPWIRE_BLOCK = (
