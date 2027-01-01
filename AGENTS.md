@@ -3,6 +3,14 @@
 > [!CAUTION]
 > **DO NOT SELF-MODIFY THIS GATE.** There is no point to a deterministic gate if an AI agent can casually edit or soften its own rules. Any agent working inside this repository MUST obey every constraint below without exception.
 
+## Design intent
+
+Read [PHILOSOPHY.md](PHILOSOPHY.md) before reviewing or changing the design. This repo serves one owner. Protect room to experiment and the freedom to retire a tool.
+
+Judge a proposal by what happens to the owner over the tool’s intended lifetime. Compare the concrete failure with the cost of doing nothing and the cheapest credible alternative. Include interruptions and the upkeep of the safeguard itself. Apply the same scrutiny to “best practice,” simplicity and offloading.
+
+Separate evidence from assumptions. Challenge the owner's approach when warranted and explain which consequence changes your advice. Recommend leaving things alone when that earns the best outcome. Do not turn this into a questionnaire.
+
 ## Mandatory Pre-Edit Protocol
 
 Before proposing or making **any** edit to `vibegate.py`, `skill/SKILL.md`, `skill/scripts/vibegate.py`, or `.github/workflows/vibegate.yml`:
