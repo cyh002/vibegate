@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-VERSION = "3.0.2"
+VERSION = "3.0.3"
 
 AGENTS_TRIPWIRE_MARKER = "## Personal Vibe-Code Guardrail"
 AGENTS_TRIPWIRE_BLOCK = (
@@ -269,6 +269,7 @@ def init_project(
     context: dict[str, Any] | None = None,
     add_tripwire: bool = False,
     force: bool = False,
+    upstream_info: dict[str, Any] | None = None,
 ) -> dict[str, str]:
     target_dir.mkdir(parents=True, exist_ok=True)
     spec_json = target_dir / "vibegate.json"
@@ -276,13 +277,16 @@ def init_project(
         raise FileExistsError(f"{spec_json} already exists (pass --force to overwrite)")
 
     saved_ctx = {"edits_upstream": _norm((context or {}).get("edits_upstream", "no")), "upstream_abandoned": _norm((context or {}).get("upstream_abandoned", "no"))}
+    # Persist the live correction; otherwise later scans trust the agent's stale claim.
+    if upstream_info and (upstream_info.get("context") or {}).get("upstream_abandoned") == "no":
+        saved_ctx["upstream_abandoned"] = "no"
     saved_killers = {k.id: _norm((killers or {}).get(k.id, "unknown")) for k in KILLERS}
     spec_json.write_text(json.dumps({"name": name, "context": saved_ctx, "killers": saved_killers}, indent=2) + "\n", encoding="utf-8")
 
     spec_md = target_dir / "SPEC.md"
+    ev = evaluate(name, saved_killers, saved_ctx)
+    risks = ", ".join(k["id"] for k in ev["triggered"]) or "None"
     if not spec_md.exists():
-        ev = evaluate(name, saved_killers, saved_ctx)
-        risks = ", ".join(k["id"] for k in ev["triggered"]) if ev["triggered"] else "None"
         spec_md.write_text(
             f"# SPEC.md — {name}\n\n"
             "## Maintenance & Offload Contract\n"
@@ -296,6 +300,9 @@ def init_project(
         md_status = f"created {spec_md}"
     else:
         md_status = f"kept existing {spec_md}"
+        # Never edit a user-written SPEC.md; surface the gap so the agent cannot miss it.
+        if ev["triggered"]:
+            md_status += f"; NOT recorded there, add manually: {risks}"
 
     out = {"vibegate_json": f"wrote {spec_json}", "spec_md": md_status}
     if add_tripwire:
@@ -363,8 +370,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.init_project:
         payload = json.loads(args.json_payload) if args.json_payload else {}
         proj_name = args.name or payload.get("name") or args.init_project.resolve().name
+        live = inspect_github_repo(args.repo) if args.repo else None
         try:
-            res = init_project(args.init_project, proj_name, payload.get("killers"), payload.get("context"), args.add_agents_tripwire is not None, args.force)
+            res = init_project(args.init_project, proj_name, payload.get("killers"), payload.get("context"), args.add_agents_tripwire is not None, args.force, live)
         except FileExistsError as exc:
             print(f"Error: {exc}", file=sys.stderr)
             return 2

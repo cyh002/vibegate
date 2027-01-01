@@ -1,6 +1,8 @@
-# VibeGate (`vibegate.py` v3.0.0)
+# VibeGate (`vibegate.py`)
 
-One single zero-dependency Python file (~397 lines) implementing an offload-first, 5-killer deterministic maintenance floor for solo builders.
+One single zero-dependency Python file (under 450 lines) implementing an offload-first, 5-killer deterministic maintenance floor for solo builders.
+
+**Scope:** Individuals and small teams with limited capacity to own long-term maintenance, for any kind of application. Skip it for throwaway spikes. Where organizational or enterprise requirements apply, those take precedence. VibeGate is an advisory maintenance gate, not a security or safety proof.
 
 - **Full Decision Audit Trail & Rejected Ideas:** Read [`DESIGN_RATIONALE.md`](DESIGN_RATIONALE.md) before proposing any changes.
 - **Strict Maintainer Gate for AI Agents:** Read [`AGENTS.md`](AGENTS.md) — agents are forbidden from self-modifying rules without explicit human sign-off.
