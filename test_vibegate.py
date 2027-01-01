@@ -56,6 +56,49 @@ class TestVibeGate(unittest.TestCase):
             (ROOT / "skill" / "scripts" / "vibegate.py").read_bytes(),
         )
 
+    def test_temporary_red_warns_before_next_saved_scan(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            vibegate.init_project(root, "Saved", all_no())
+            payload = json.dumps({"killers": dict(all_no(), raw_public_exposure="yes")})
+            other = root / "other.json"
+            other.write_text(payload, encoding="utf-8")
+            scan = ["--scan-dir", tmp, "--strict", "--ci"]
+            for source in (["--json", payload], ["--spec", str(other)]):
+                with redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(vibegate.main(scan + source), 1)
+                self.assertIn("unchanged", out.getvalue())
+                with redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(vibegate.main(scan + source + ["--output-json"]), 1)
+                self.assertIn("unchanged", json.loads(out.getvalue())["evaluation"]["baseline_notice"])
+            with redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(vibegate.main(scan), 0)
+            self.assertEqual(out.getvalue(), "")
+
+    def test_init_from_spec_and_owner_exceptions(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / "copy"
+            risks = dict(all_no(), custom_stateful_plumbing="yes", raw_public_exposure="yes")
+            vibegate.init_project(root, "Example", risks)
+            source = root / "vibegate.json"
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(vibegate.main(["--init-project", str(target), "--spec", str(source)]), 0)
+            self.assertEqual(source.read_bytes(), (target / "vibegate.json").read_bytes())
+            spec = (target / "SPEC.md").read_text(encoding="utf-8")
+            for term in ["Defaults", "Owner-approved exceptions", "custom_stateful_plumbing", "raw_public_exposure"]:
+                self.assertIn(term, spec)
+            with redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(vibegate.main(["--scan-dir", str(target), "--strict"]), 1)
+            self.assertNotIn("unchanged", out.getvalue())
+            self.assertNotIn("dies in 6 months", out.getvalue())
+            self.assertIn("accept", out.getvalue())
+
+    def test_every_pr_runs_required_check(self) -> None:
+        workflow = (ROOT / ".github/workflows/vibegate.yml").read_text(encoding="utf-8")
+        self.assertRegex(workflow, r"(?m)^  pull_request:\s*\n")
+        self.assertNotRegex(workflow, r"(?m)^    paths(?:-ignore)?:")
+
     def test_scan_uses_explicit_answers_without_changing_baseline(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
