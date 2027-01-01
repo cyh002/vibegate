@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-VERSION = "3.0.0"
+VERSION = "3.0.2"
 
 AGENTS_TRIPWIRE_MARKER = "## Personal Vibe-Code Guardrail"
 AGENTS_TRIPWIRE_BLOCK = (
@@ -48,10 +48,10 @@ KILLERS: tuple[Killer, ...] = (
     Killer(
         id="raw_public_exposure",
         title="Raw Public Internet Exposure",
-        receipt_ok="local/narrow-gate",
-        question="Exposed to public internet WITHOUT a narrow infra gate (local, LAN, Tailscale, Cloudflare Access, or NPM RP)?",
+        receipt_ok="local/access-restricted",
+        question="Exposed to public internet WITHOUT restricted/authenticated access (local, LAN, Tailscale, Cloudflare Access, or auth-gated NPM RP)?",
         obituary="Public exposure forces custom auth, hardening, and indefinite CVE patching.",
-        pivot="Infra Offload: put it behind Tailscale, Cloudflare Access, or NPM Reverse Proxy and delete custom auth.",
+        pivot="Infra Offload: put it behind Tailscale, Cloudflare Access, or an auth-gated reverse proxy and delete custom auth.",
     ),
     Killer(
         id="unoffloaded_adversarial_contract",
@@ -81,8 +81,8 @@ KILLERS: tuple[Killer, ...] = (
 
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "dist", "build", "__pycache__", ".next", "target", "vendor"}
 SOURCE_EXTS = {".py", ".js", ".ts", ".tsx", ".jsx", ".go", ".rs", ".java", ".kt", ".swift", ".c", ".cpp", ".h", ".cs", ".rb", ".php", ".sh"}
-SCRAPING_LIBS = ("playwright", "puppeteer", "selenium", "cloudscraper", "undetected-chromedriver")
-LATEST_TAG_RE = re.compile(r"image\s*:\s*[\"']?([^\s\"']+:latest)\b", re.IGNORECASE)
+SCRAPING_LIBS = ("playwright", "puppeteer", "selenium", "cloudscraper", "undetected-chromedriver", "scrapy", "curl_cffi")
+IMAGE_LINE_RE = re.compile(r"^\s*image\s*:\s*[\"']?([^\s\"'#]+)", re.IGNORECASE | re.MULTILINE)
 
 
 def _norm(val: Any) -> str:
@@ -109,6 +109,10 @@ def evaluate(
     context = context or {}
     edits_raw = _norm(context.get("edits_upstream", "no"))
     abandoned_raw = _norm(context.get("upstream_abandoned", "no"))
+    # Live GitHub data proving upstream is ACTIVE overrides an optimistic abandoned claim.
+    if upstream_info and upstream_info.get("status") == "ok":
+        if (upstream_info.get("context") or {}).get("upstream_abandoned") == "no":
+            abandoned_raw = "no"
     edits_upstream = edits_raw in ("yes", "unknown")
     adoption_mode = edits_upstream and (abandoned_raw == "yes")
 
@@ -138,14 +142,7 @@ def evaluate(
         if tier == "GREEN"
         else f"VibeGate v{VERSION}: RED ({len(triggered)} killer(s) triggered)"
     )
-    return {
-        "name": name,
-        "adoption_mode": adoption_mode,
-        "tier": tier,
-        "receipt": receipt,
-        "triggered": triggered,
-        "upstream_info": upstream_info,
-    }
+    return {"name": name, "adoption_mode": adoption_mode, "tier": tier, "receipt": receipt, "triggered": triggered, "upstream_info": upstream_info}
 
 
 def _fetch_json(url: str, timeout: float = 6.0) -> dict[str, Any] | None:
@@ -164,7 +161,7 @@ def inspect_github_repo(repo_slug: str, timeout: float = 6.0) -> dict[str, Any]:
 
     gh = _fetch_json(f"https://api.github.com/repos/{slug}", timeout=timeout)
     if gh is None:
-        return {"repo": slug, "status": "offline_or_rate_limited", "signals": ["GitHub API unreachable; infer manually."]}
+        return {"repo": slug, "status": "offline_or_rate_limited", "signals": ["GitHub API unreachable; unverified."]}
 
     days_since_push: int | None = None
     if gh.get("pushed_at"):
@@ -179,30 +176,26 @@ def inspect_github_repo(repo_slug: str, timeout: float = 6.0) -> dict[str, Any]:
     sc = _fetch_json(f"https://api.scorecard.dev/projects/github.com/{slug}", timeout=timeout)
     scorecard = sc.get("score") if isinstance(sc, dict) else None
 
-    signals = [
-        f"Archived={archived}, last push={days_since_push}d ago -> {'ADOPTION candidate' if abandoned else 'ACTIVE upstream (do not fork in-tree)'}"
-    ]
+    signals = [f"Archived={archived}, last push={days_since_push}d ago -> {'ADOPTION candidate' if abandoned else 'ACTIVE upstream (do not fork in-tree)'}"]
     if scorecard is not None:
         signals.append(f"OpenSSF Scorecard: {scorecard}/10")
 
-    return {
-        "repo": slug,
-        "status": "ok",
-        "context": {"upstream_abandoned": "yes" if abandoned else "no"},
-        "scorecard_score": scorecard,
-        "signals": signals,
-    }
+    return {"repo": slug, "status": "ok", "context": {"upstream_abandoned": "yes" if abandoned else "no"}, "scorecard_score": scorecard, "signals": signals}
 
 
 def scan_repo_dir(root: Path, declared_killers: dict[str, Any] | None = None) -> dict[str, Any]:
     root = root.resolve()
+    if not root.exists() or not root.is_dir():
+        raise FileNotFoundError(f"Scan directory does not exist: {root}")
     loc = 0
     files = 0
+    checked_manifests = 0
     scraping_hits: list[str] = []
-    latest_hits: list[str] = []
+    unpinned_hits: list[str] = []
 
     for path in root.rglob("*"):
-        if any(part in SKIP_DIRS for part in path.parts) or not path.is_file():
+        rel = path.relative_to(root)
+        if any(part in SKIP_DIRS for part in rel.parts[:-1]) or not path.is_file():
             continue
         name = path.name.lower()
         if path.suffix.lower() in SOURCE_EXTS:
@@ -212,9 +205,9 @@ def scan_repo_dir(root: Path, declared_killers: dict[str, Any] | None = None) ->
             except OSError:
                 pass
         if name in ("package.json", "requirements.txt", "pyproject.toml", "pipfile"):
-            rel_parts = {p.lower() for p in path.relative_to(root).parts[:-1]}
-            if rel_parts & {"test", "tests", "__tests__", "e2e"}:
+            if {p.lower() for p in rel.parts[:-1]} & {"test", "tests", "__tests__", "e2e"}:
                 continue
+            checked_manifests += 1
             try:
                 raw_text = path.read_text(encoding="utf-8", errors="ignore")
             except OSError:
@@ -229,27 +222,32 @@ def scan_repo_dir(root: Path, declared_killers: dict[str, Any] | None = None) ->
                 low = raw_text.lower()
             for lib in SCRAPING_LIBS:
                 if lib in low:
-                    scraping_hits.append(f"{path.relative_to(root)} ({lib})")
+                    scraping_hits.append(f"{rel} ({lib})")
         if "compose" in name and path.suffix.lower() in (".yml", ".yaml"):
+            checked_manifests += 1
             try:
                 text = path.read_text(encoding="utf-8", errors="ignore")
             except OSError:
                 text = ""
-            for m in LATEST_TAG_RE.finditer(text):
-                latest_hits.append(f"{path.relative_to(root)} ({m.group(1)})")
+            for m in IMAGE_LINE_RE.finditer(text):
+                img = m.group(1)
+                if img.endswith(":latest") or (":" not in img and "@" not in img and "$" not in img):
+                    unpinned_hits.append(f"{rel} ({img})")
 
     drifts: list[dict[str, Any]] = []
-    if declared_killers is not None and scraping_hits:
-        if _norm(declared_killers.get("unoffloaded_adversarial_contract", "no")) == "no":
-            drifts.append({"killer_id": "unoffloaded_adversarial_contract", "evidence": sorted(set(scraping_hits))})
-
     advisories: list[str] = []
+    if scraping_hits:
+        hits = sorted(set(scraping_hits))
+        if declared_killers is None:
+            advisories.append("Observed scraping/browser libs (no vibegate.json baseline): " + ", ".join(hits))
+        elif _norm(declared_killers.get("unoffloaded_adversarial_contract", "no")) == "no":
+            drifts.append({"killer_id": "unoffloaded_adversarial_contract", "evidence": hits})
     if loc > 15_000:
         advisories.append(f"Source size is {loc:,} lines across {files} files (>15,000 LOC).")
-    if latest_hits:
-        advisories.append("Unpinned ':latest' Docker tags (pin major tags): " + ", ".join(sorted(set(latest_hits))))
+    if unpinned_hits:
+        advisories.append("Unpinned Docker images (pin major tags): " + ", ".join(sorted(set(unpinned_hits))))
 
-    return {"source_files": files, "source_loc": loc, "drifts": drifts, "advisories": advisories}
+    return {"source_files": files, "source_loc": loc, "checked_manifests": checked_manifests, "drifts": drifts, "advisories": advisories}
 
 
 def add_agents_tripwire(target_dir: Path) -> str:
@@ -264,31 +262,35 @@ def add_agents_tripwire(target_dir: Path) -> str:
     return f"created {p} with 3-line tripwire"
 
 
-def init_project(target_dir: Path, name: str, add_tripwire: bool = False) -> dict[str, str]:
+def init_project(
+    target_dir: Path,
+    name: str,
+    killers: dict[str, Any] | None = None,
+    context: dict[str, Any] | None = None,
+    add_tripwire: bool = False,
+    force: bool = False,
+) -> dict[str, str]:
     target_dir.mkdir(parents=True, exist_ok=True)
     spec_json = target_dir / "vibegate.json"
-    spec_json.write_text(
-        json.dumps(
-            {
-                "name": name,
-                "context": {"edits_upstream": "no", "upstream_abandoned": "no"},
-                "killers": {k.id: "no" for k in KILLERS},
-            },
-            indent=2,
-        )
-        + "\n",
-        encoding="utf-8",
-    )
+    if spec_json.exists() and not force:
+        raise FileExistsError(f"{spec_json} already exists (pass --force to overwrite)")
+
+    saved_ctx = {"edits_upstream": _norm((context or {}).get("edits_upstream", "no")), "upstream_abandoned": _norm((context or {}).get("upstream_abandoned", "no"))}
+    saved_killers = {k.id: _norm((killers or {}).get(k.id, "unknown")) for k in KILLERS}
+    spec_json.write_text(json.dumps({"name": name, "context": saved_ctx, "killers": saved_killers}, indent=2) + "\n", encoding="utf-8")
+
     spec_md = target_dir / "SPEC.md"
     if not spec_md.exists():
+        ev = evaluate(name, saved_killers, saved_ctx)
+        risks = ", ".join(k["id"] for k in ev["triggered"]) if ev["triggered"] else "None"
         spec_md.write_text(
             f"# SPEC.md — {name}\n\n"
             "## Maintenance & Offload Contract\n"
             "- **Scope:** Personal single-user tool (development gate only; public publishing is a separate gate).\n"
-            "- **Infra Offload:** Local / Tailscale / Cloudflare Access / NPM RP. Do NOT add custom auth.\n"
+            "- **Infra Offload:** Local / Tailscale / Cloudflare Access / auth-gated NPM RP. Do NOT add custom auth.\n"
             "- **Wholesale OSS Offload:** Delegate fragile backends to active OSS containers with pinned major tags.\n"
             "- **State:** Stateless / flat files / local SQLite only.\n"
-            "- **Accepted Legacy Risks:** None.\n",
+            f"- **Triggered / Unverified Killers at Init:** {risks}\n",
             encoding="utf-8",
         )
         md_status = f"created {spec_md}"
@@ -308,7 +310,7 @@ def render(result: dict[str, Any] | None, scan: dict[str, Any] | None, ci: bool)
             if not ci:
                 lines.append(f"`{result['receipt']}`")
                 if result["adoption_mode"]:
-                    lines.append("> *Adoption Mode:* Hard Detach accepted — keep local or behind Tailscale / CF Access / NPM RP.")
+                    lines.append("> *Adoption Mode:* Hard Detach accepted — keep local or behind Tailscale / CF Access / auth-gated NPM RP.")
         else:
             lines.append(f"### `{result['receipt']}` — {result['name']}")
             for k in result["triggered"]:
@@ -330,7 +332,8 @@ def render(result: dict[str, Any] | None, scan: dict[str, Any] | None, ci: bool)
             for adv in scan["advisories"]:
                 lines.append(f"- **Advisory:** {adv}")
         elif not ci:
-            lines.append(f"Repo scan: {scan['source_loc']:,} LOC across {scan['source_files']} files (CLEAN)")
+            status = "nothing scanned" if (scan["source_files"] == 0 and scan["checked_manifests"] == 0) else "no known drift signals found"
+            lines.append(f"Repo scan: {scan['source_loc']:,} LOC across {scan['source_files']} files ({status})")
 
     return "\n".join(lines).strip()
 
@@ -338,11 +341,12 @@ def render(result: dict[str, Any] | None, scan: dict[str, Any] | None, ci: bool)
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="vibegate.py", description="5-killer deterministic maintenance floor.")
     p.add_argument("--rubric", action="store_true", help="Print the 5 killers.")
-    p.add_argument("--init-project", type=Path, metavar="DIR", help="Create vibegate.json + SPEC.md in DIR.")
+    p.add_argument("--init-project", type=Path, metavar="DIR", help="Create vibegate.json + SPEC.md in DIR (pass --json to persist evaluated answers).")
+    p.add_argument("--force", action="store_true", help="Allow --init-project to overwrite an existing vibegate.json.")
     p.add_argument("--name", help="Project name for --init-project.")
     p.add_argument("--add-agents-tripwire", type=Path, nargs="?", const=Path("."), metavar="DIR", help="Append 3-line tripwire to DIR/AGENTS.md.")
     p.add_argument("--scan-dir", type=Path, metavar="DIR", help="Scan DIR for drift (+ evaluate DIR/vibegate.json if present).")
-    p.add_argument("--ci", action="store_true", help="Silent when GREEN and CLEAN.")
+    p.add_argument("--ci", action="store_true", help="Silent when GREEN and no drift/advisories.")
     p.add_argument("--strict", action="store_true", help="Exit 1 on RED or drift (default: exit 0).")
     p.add_argument("--repo", help="Inspect GitHub repo ('owner/repo') via public API + OpenSSF Scorecard.")
     p.add_argument("--repo-only", action="store_true", help="Print GitHub repo inspection JSON and exit.")
@@ -357,7 +361,14 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.init_project:
-        print(json.dumps(init_project(args.init_project, args.name or args.init_project.resolve().name, args.add_agents_tripwire is not None), indent=2))
+        payload = json.loads(args.json_payload) if args.json_payload else {}
+        proj_name = args.name or payload.get("name") or args.init_project.resolve().name
+        try:
+            res = init_project(args.init_project, proj_name, payload.get("killers"), payload.get("context"), args.add_agents_tripwire is not None, args.force)
+        except FileExistsError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 2
+        print(json.dumps(res, indent=2))
         return 0
 
     if args.add_agents_tripwire is not None:
@@ -387,7 +398,12 @@ def main(argv: list[str] | None = None) -> int:
         declared = data["killers"]
         result = evaluate(data.get("name", "Untitled"), declared, data.get("context"), upstream)
 
-    scan = scan_repo_dir(args.scan_dir, declared) if args.scan_dir else None
+    try:
+        scan = scan_repo_dir(args.scan_dir, declared) if args.scan_dir else None
+    except FileNotFoundError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
+
     if result is None and scan is None:
         p.print_help()
         return 0

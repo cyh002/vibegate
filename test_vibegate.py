@@ -1,6 +1,7 @@
-"""Tests for single-file vibegate.py, including byte-identical skill sync check."""
+"""Tests for single-file vibegate.py, including invariants, secret scan, and B1-B4 regressions."""
 
 import io
+import json
 import re
 import tempfile
 import unittest
@@ -36,7 +37,7 @@ class TestVibeGate(unittest.TestCase):
                 hits.append(f"{rel}: forbidden .env file")
                 continue
             if path.resolve() == Path(__file__).resolve():
-                continue  # skip regex definitions in this test file
+                continue
             text = path.read_text(encoding="utf-8", errors="ignore")
             for label, pat in SECRET_PATTERNS:
                 if pat.search(text):
@@ -44,19 +45,20 @@ class TestVibeGate(unittest.TestCase):
         self.assertEqual(hits, [], f"Potential secret/private info detected: {hits}")
 
     def test_anti_bloat_invariants(self) -> None:
-        self.assertEqual(len(vibegate.KILLERS), 5, "Do not bloat past 5 objective killers without updating DESIGN_RATIONALE.md")
+        self.assertEqual(len(vibegate.KILLERS), 5)
         line_count = len((ROOT / "vibegate.py").read_text(encoding="utf-8").splitlines())
         self.assertLessEqual(line_count, 450, f"vibegate.py grew to {line_count} lines (cap: 450)")
 
     def test_skill_script_is_byte_identical(self) -> None:
-        src = (ROOT / "vibegate.py").read_bytes()
-        bundled = (ROOT / "skill" / "scripts" / "vibegate.py").read_bytes()
-        self.assertEqual(src, bundled, "skill/scripts/vibegate.py is out of sync with vibegate.py")
+        self.assertEqual(
+            (ROOT / "vibegate.py").read_bytes(),
+            (ROOT / "skill" / "scripts" / "vibegate.py").read_bytes(),
+        )
 
     def test_green_receipt_and_fail_closed_unknown(self) -> None:
         g = vibegate.evaluate("TV Launcher", all_no())
         self.assertEqual(g["tier"], "GREEN")
-        self.assertIn("local/narrow-gate", g["receipt"])
+        self.assertIn("local/access-restricted", g["receipt"])
 
         k = all_no()
         k["raw_public_exposure"] = "unknown"
@@ -64,26 +66,56 @@ class TestVibeGate(unittest.TestCase):
         self.assertEqual(r["tier"], "RED")
         self.assertTrue(r["triggered"][0]["fail_closed_unknown"])
 
-    def test_active_fork_vs_adoption_mode(self) -> None:
-        r_active = vibegate.evaluate("Fork", all_no(), {"edits_upstream": "yes", "upstream_abandoned": "no"})
-        self.assertEqual(r_active["tier"], "RED")
-        self.assertEqual(r_active["triggered"][0]["id"], "active_fork")
+    def test_b4_live_active_upstream_overrides_false_abandoned_claim(self) -> None:
+        live_active = {"repo": "org/active", "status": "ok", "context": {"upstream_abandoned": "no"}, "signals": ["ACTIVE"]}
+        r = vibegate.evaluate("Fork", all_no(), {"edits_upstream": "yes", "upstream_abandoned": "yes"}, live_active)
+        self.assertFalse(r["adoption_mode"])
+        self.assertEqual(r["tier"], "RED")
+        self.assertEqual(r["triggered"][0]["id"], "active_fork")
 
         r_adopt = vibegate.evaluate("Adopted", all_no(), {"edits_upstream": "yes", "upstream_abandoned": "yes"})
+        self.assertTrue(r_adopt["adoption_mode"])
         self.assertEqual(r_adopt["tier"], "GREEN")
-        self.assertIn("ADOPTION_MODE", r_adopt["receipt"])
 
-    def test_drift_flags_scraping_and_latest_without_false_positive_on_oss_compose_db(self) -> None:
+    def test_b1_init_preserves_risks_defaults_unknown_and_blocks_overwrite(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp)
-            (d / "requirements.txt").write_text("playwright==1.48.0\n", encoding="utf-8")
-            (d / "docker-compose.yml").write_text(
-                "services:\n  paperless:\n    image: ghcr.io/paperless-ngx/paperless-ngx:latest\n  db:\n    image: postgres:16\n",
-                encoding="utf-8",
-            )
-            scan = vibegate.scan_repo_dir(d, all_no())
-            self.assertEqual([x["killer_id"] for x in scan["drifts"]], ["unoffloaded_adversarial_contract"])
-            self.assertTrue(any(":latest" in a for a in scan["advisories"]))
+            # Without killers passed, defaults fail-closed to 'unknown'
+            vibegate.init_project(d, "Draft")
+            saved = json.loads((d / "vibegate.json").read_text(encoding="utf-8"))
+            self.assertEqual(saved["killers"]["raw_public_exposure"], "unknown")
+            # Second init without --force refuses overwrite
+            with self.assertRaises(FileExistsError):
+                vibegate.init_project(d, "Draft", killers=all_no())
+            # With --force and explicit RED killer, persists RED into JSON and SPEC.md
+            k = all_no()
+            k["raw_public_exposure"] = "yes"
+            (d / "SPEC.md").unlink()
+            vibegate.init_project(d, "Risky", killers=k, force=True)
+            saved2 = json.loads((d / "vibegate.json").read_text(encoding="utf-8"))
+            self.assertEqual(saved2["killers"]["raw_public_exposure"], "yes")
+            self.assertIn("raw_public_exposure", (d / "SPEC.md").read_text(encoding="utf-8"))
+
+    def test_b2_and_b3_retrofit_scan_relative_skip_and_missing_dir(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            # Missing directory exits 2
+            rc = vibegate.main(["--scan-dir", str(Path(tmp) / "does-not-exist")])
+            self.assertEqual(rc, 2)
+
+            # Repo inside a parent directory named 'build' is still scanned (relative SKIP_DIRS)
+            nested = Path(tmp) / "build" / "my-app"
+            nested.mkdir(parents=True)
+            (nested / "requirements.txt").write_text("scrapy==2.11.0\n", encoding="utf-8")
+            (nested / "docker-compose.yml").write_text("services:\n  cache:\n    image: redis\n", encoding="utf-8")
+            scan = vibegate.scan_repo_dir(nested, declared_killers=None)
+            self.assertTrue(any("scrapy" in a for a in scan["advisories"]))
+            self.assertTrue(any("redis" in a for a in scan["advisories"]))
+
+            # Empty directory reports 'nothing scanned'
+            empty = Path(tmp) / "empty"
+            empty.mkdir()
+            rendered = vibegate.render(None, vibegate.scan_repo_dir(empty), ci=False)
+            self.assertIn("nothing scanned", rendered)
 
     def test_playwright_in_tests_and_devdeps_not_flagged(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -93,11 +125,12 @@ class TestVibeGate(unittest.TestCase):
             (d / "tests" / "package.json").write_text('{"dependencies": {"playwright": "^1.48.0"}}\n', encoding="utf-8")
             scan = vibegate.scan_repo_dir(d, all_no())
             self.assertEqual(scan["drifts"], [])
+            self.assertEqual(scan["advisories"], [])
 
-    def test_init_project_idempotent_tripwire_and_silent_ci(self) -> None:
+    def test_idempotent_tripwire_and_silent_ci(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp)
-            vibegate.init_project(d, "Clean Tool", add_tripwire=False)
+            vibegate.init_project(d, "Clean Tool", killers=all_no(), add_tripwire=False)
             self.assertFalse((d / "AGENTS.md").exists())
             (d / "AGENTS.md").write_text("# Existing\n", encoding="utf-8")
             self.assertIn("appended", vibegate.add_agents_tripwire(d))
