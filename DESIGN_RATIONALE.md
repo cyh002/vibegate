@@ -93,7 +93,7 @@ A skeptical audit of v3.0 exposed 5 defects we immediately fixed:
 * **Rejected / Deferred (Change Proposal + Follow-up Review, v3.0.3 round):**
   * *Deferred (P4): Requiring a ≤12-word evidence line per `no` answer in `SPEC.md`:* No observed case of a wrong `no` producing a bad GREEN (AGENTS.md requires real-world evidence). An LLM told to justify `no` will produce a plausible justification, so it adds rationalization rather than accuracy, plus up to 5 lines per project. Revisit only if a backtest shows false `no` answers.
   * *Enterprise positioning, applicability table, examples, and a long skill-activation paragraph:* The skill description is always loaded, so extra text dilutes the trigger and costs tokens every session. Enterprise framing drifts from the stated solo-builder scope, and an examples table is its own maintenance burden. Accepted instead: one short README scope paragraph.
-  * *Fixing `pytest-playwright` in pyproject dev groups and untagged `build:` images:* Advisory-only false positives; clean fixes need `tomllib` (Python 3.11+) or YAML parsing (not stdlib). Not worth it.
+  * *Fixing `pytest-playwright` in pyproject dev groups and untagged `build:` images:* Known false positives: untagged `build:` images are advisory only, but `pytest-playwright` in a pyproject dev group reports DRIFT (and fails `--strict`) once scraping is declared `no`. Clean fixes need `tomllib` (Python 3.11+) or YAML parsing (not stdlib). Not worth it.
 
 ---
 
