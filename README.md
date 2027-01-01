@@ -54,4 +54,6 @@ python3 vibegate.py --repo owner/name --repo-only
 
 Reassess a prototype before you start depending on it. For example, before scheduling a manual export, check what happens if it misses a run and whether you still need the scheduler.
 
-With `--scan-dir`, explicit `--json` answers apply to both evaluation and drift detection for that run. Saved answers stay intact. Choose either `--spec` or `--json` when specifying answers.
+With `--scan-dir`, explicit `--json` answers apply to both evaluation and drift detection for that run. Saved answers stay intact. A temporary RED with an existing baseline prints a reminder (also in `evaluation.baseline_notice` for JSON output). The next plain scan still uses the saved file. Choose either `--spec` or `--json` when specifying answers.
+
+To initialize from another assessment use `python3 vibegate.py --init-project DIR --spec PATH`. Initialization reports whether saving succeeded. Run `python3 vibegate.py --scan-dir DIR --strict` for the verdict. Only use `--force` to intentionally replace saved answers. Existing `SPEC.md` files are preserved. Record explicitly accepted exceptions there. Acceptance leaves the risk visible as RED.

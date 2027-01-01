@@ -115,19 +115,4 @@ A skeptical audit of v3.0 exposed 5 defects we immediately fixed:
 * **`v3.0.3` (Init Persistence):** `--init-project` now accepts `--repo` and persists a live ACTIVE upstream as `upstream_abandoned=no` (completes B4; previously a false abandoned claim was saved and later scans went silently GREEN). When `SPEC.md` already exists, init output lists triggered killers as `NOT recorded there, add manually` and never edits the user's file. README version/LOC text de-staled and a short scope paragraph added. `vibegate.py` 432 LOC, 11 tests.
 * **`v3.0.4` (Verdict Meaning):** Clarified in `SKILL.md` and `README.md` what GREEN, silence and drift mean; opinion-only requests write no files; example answers default to `unknown`; quickstart evaluates before saving. No changes to killers, verdict logic or tests. `vibegate.py` changed only in its version number.
 * **2027-01-01 · v3.0.5** — A scan with fresh public exposure declared returned GREEN from an older saved baseline. Explicit JSON now governs that run. Two explicit sources conflict. Adoption output states ownership without claiming consent. The skill revisits prototypes at the point of reliance. The README and skill now state whose preferences drive decisions. All five rules and the saved format are unchanged.
-
-## 6. When exploration becomes an obligation
-
-A fixed-term tool resembles a contract with an end date. A daily service resembles permanent employment. Retiring a useful tool on schedule can be a success. The moment to reconsider maintenance is when someone starts depending on a result, particularly before retiring a fallback. Lifetime guides advice. A one-off operation can still destroy irreplaceable data.
-
-Explore until the next experiment is unlikely to change the choice. Test the assumption that could invalidate the plan first. Before committing, remove unnecessary services and compare the work left behind by a dependency with the cost of verifying a narrow implementation. A working prototype can teach us enough to choose a simpler approach.
-
-Like a tax calculation, a deterministic verdict can faithfully process an inaccurate declaration. The agent should investigate and challenge assumptions. The owner decides which obligations are worth accepting. Default CI advises. Independent evidence and actual permission boundaries serve different purposes. Repeated warnings also cost attention, so keep the explanation specific and short.
-
-Use an issue for a consequential miss or false alarm. Record what happened, what evidence was available and what would have changed the decision. Avoid a new ledger, lifecycle fields or extra checks until observed failures warrant them.
-
-## 7. Why I publish a tool designed for one person
-
-I want someone reading this repository to see the trade I actually made. For example, I may prefer a paid service because a model upgrade would otherwise interrupt my day. Someone who enjoys maintaining inference servers could reasonably make the opposite choice. The comparison is useful because we can see what each person values.
-
-I welcome evidence that I missed a cost or misunderstood a constraint. Before adding a feature, ask whether I would keep it if nobody else ever cloned this repo. Public visibility alone adds no requirement for settings, compatibility or support.
+* **2027-01-01 · v3.0.6** — Fresh RED scans now warn when saved answers remain in effect for later scans. Init reads `--spec`. Generated defaults yield to explicit owner exceptions. RED describes upkeep without a deadline. PR #8 exposed skipped required checks, so all PRs and main/master pushes run CI. The pre-edit protocol covers its own instructions and tests. See [PHILOSOPHY.md](PHILOSOPHY.md) for project lifetime and scope.

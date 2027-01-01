@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-VERSION = "3.0.5"
+VERSION = "3.0.6"
 
 AGENTS_TRIPWIRE_MARKER = "## Personal Vibe-Code Guardrail"
 AGENTS_TRIPWIRE_BLOCK = (
@@ -42,7 +42,7 @@ KILLERS: tuple[Killer, ...] = (
         receipt_ok="no active fork",
         skip_when_adoption=True,
         question="Are you editing source files inside an actively maintained upstream repo?",
-        obituary="Every upstream security/feature update creates rebase and merge-conflict debt.",
+        obituary="Upstream changes can require repeated rebases and conflict resolution.",
         pivot="Run upstream untouched (Docker/package) behind a thin adapter/plugin, or adopt an abandoned repo.",
     ),
     Killer(
@@ -50,7 +50,7 @@ KILLERS: tuple[Killer, ...] = (
         title="Raw Public Internet Exposure",
         receipt_ok="local/access-restricted",
         question="Exposed to public internet WITHOUT restricted/authenticated access (local, LAN, Tailscale, Cloudflare Access, or auth-gated NPM RP)?",
-        obituary="Public exposure forces custom auth, hardening, and indefinite CVE patching.",
+        obituary="Public access can leave you responsible for authentication and ongoing security updates.",
         pivot="Infra Offload: put it behind Tailscale, Cloudflare Access, or an auth-gated reverse proxy and delete custom auth.",
     ),
     Killer(
@@ -58,7 +58,7 @@ KILLERS: tuple[Killer, ...] = (
         title="Unoffloaded Adversarial Contract",
         receipt_ok="no custom scraping/2FA",
         question="Does YOUR code implement web scraping, unofficial APIs, anti-bot/CAPTCHA, or cookie/2FA auth?",
-        obituary="DOM changes, bot checks, and expiring sessions silently break custom scrapers every 30-90 days.",
+        obituary="Page changes, bot checks and expiring sessions can silently break scrapers.",
         pivot="Wholesale OSS Offload: delegate to an active OSS container/repo behind a thin adapter, or use an official API/CSV.",
     ),
     Killer(
@@ -66,7 +66,7 @@ KILLERS: tuple[Killer, ...] = (
         title="Broken Foundation / Upstream DB Coupling",
         receipt_ok="clean foundation",
         question="Touches upstream's private internal DB tables, OR (in Adoption Mode) fails to build/run cleanly today?",
-        obituary="Upstream schema migrations break private DB hooks, and dead toolchains trap you on day 1.",
+        obituary="Schema changes can break private database hooks. Obsolete tools can block a clean build.",
         pivot="Use upstream's public API/CLI with isolated sidecar state, or pick a base that builds cleanly today.",
     ),
     Killer(
@@ -74,7 +74,7 @@ KILLERS: tuple[Killer, ...] = (
         title="Custom Stateful Backend Plumbing",
         receipt_ok="thin/offloaded state",
         question="Are YOU building custom Postgres/MySQL/Redis/queue plumbing instead of flat files, SQLite, or an offloaded OSS backend?",
-        obituary="Weekend tool balloons into a multi-week product with DB migrations, upgrades, and glue sprawl.",
+        obituary="You may have to maintain migrations, upgrades and integration code.",
         pivot="Use flat files / local SQLite, or offload wholesale to 1-2 active OSS containers with pinned major tags.",
     ),
 )
@@ -289,12 +289,13 @@ def init_project(
     if not spec_md.exists():
         spec_md.write_text(
             f"# SPEC.md — {name}\n\n"
-            "## Maintenance & Offload Contract\n"
+            "## Defaults unless an owner-approved exception applies\n"
             "- **Scope:** Personal single-user tool (development gate only; public publishing is a separate gate).\n"
-            "- **Infra Offload:** Local / Tailscale / Cloudflare Access / auth-gated NPM RP. Do NOT add custom auth.\n"
+            "- **Infra Offload:** Local / Tailscale / Cloudflare Access / auth-gated NPM RP. Prefer existing access controls over custom auth.\n"
             "- **Wholesale OSS Offload:** Delegate fragile backends to active OSS containers with pinned major tags.\n"
-            "- **State:** Stateless / flat files / local SQLite only.\n"
-            f"- **Triggered / Unverified Killers at Init:** {risks}\n",
+            "- **State:** Prefer stateless operation, flat files or local SQLite.\n"
+            f"\n## Findings at initialization\n{risks}\n"
+            "\n## Owner-approved exceptions\nRecord explicit decisions here. Findings alone do not imply consent.\n",
             encoding="utf-8",
         )
         md_status = f"created {spec_md}"
@@ -323,10 +324,12 @@ def render(result: dict[str, Any] | None, scan: dict[str, Any] | None, ci: bool)
             for k in result["triggered"]:
                 unk = " *(fail-closed from `unknown`)*" if k["fail_closed_unknown"] else ""
                 lines.append(f"- **{k['title']}**{unk}")
-                lines.append(f"  - **Why it dies in 6 months:** {k['obituary']}")
+                lines.append(f"  - **Maintenance risk:** {k['obituary']}")
                 lines.append(f"  - **Offload pivot:** {k['pivot']}")
-            lines.append("\n**Your call:** Take the offload pivot above, or proceed anyway as a throwaway spike?")
+            lines.append("\n**Your call:** Investigate unknowns, offload, try a throwaway spike, or accept the known upkeep?")
 
+        if result.get("baseline_notice"):
+            lines.append(result["baseline_notice"])
         if result.get("upstream_info") and not ci:
             u = result["upstream_info"]
             lines.append(f"- **Upstream (`{u.get('repo')}`):** " + "; ".join(u.get("signals", [])))
@@ -348,13 +351,13 @@ def render(result: dict[str, Any] | None, scan: dict[str, Any] | None, ci: bool)
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="vibegate.py", description="5-killer deterministic maintenance floor.")
     p.add_argument("--rubric", action="store_true", help="Print the 5 killers.")
-    p.add_argument("--init-project", type=Path, metavar="DIR", help="Create vibegate.json + SPEC.md in DIR (pass --json to persist evaluated answers).")
+    p.add_argument("--init-project", type=Path, metavar="DIR", help="Create vibegate.json + SPEC.md in DIR (pass --json or --spec to persist answers).")
     p.add_argument("--force", action="store_true", help="Allow --init-project to overwrite an existing vibegate.json.")
     p.add_argument("--name", help="Project name for --init-project.")
     p.add_argument("--add-agents-tripwire", type=Path, nargs="?", const=Path("."), metavar="DIR", help="Append 3-line tripwire to DIR/AGENTS.md.")
     p.add_argument("--scan-dir", type=Path, metavar="DIR", help="Scan DIR for drift (+ evaluate DIR/vibegate.json if present).")
     p.add_argument("--ci", action="store_true", help="Silent when GREEN and no drift/advisories.")
-    p.add_argument("--strict", action="store_true", help="Exit 1 on RED or drift (default: exit 0).")
+    p.add_argument("--strict", action="store_true", help="Evaluations and scans exit 1 on RED or drift. Init reports write success.")
     p.add_argument("--repo", help="Inspect GitHub repo ('owner/repo') via public API + OpenSSF Scorecard.")
     p.add_argument("--repo-only", action="store_true", help="Print GitHub repo inspection JSON and exit.")
     source = p.add_mutually_exclusive_group()
@@ -369,7 +372,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.init_project:
-        payload = json.loads(args.json_payload) if args.json_payload else {}
+        raw = args.spec.read_text(encoding="utf-8") if args.spec else args.json_payload
+        payload = json.loads(raw) if raw is not None else {}
+        if args.spec and (not isinstance(payload, dict) or not isinstance(payload.get("killers"), dict)):
+            p.error("--spec requires a vibegate.json object with a killers mapping")
         proj_name = args.name or payload.get("name") or args.init_project.resolve().name
         live = inspect_github_repo(args.repo) if args.repo else None
         try:
@@ -393,8 +399,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     spec_path = args.spec
-    if args.scan_dir and args.json_payload is None and not spec_path and (args.scan_dir / "vibegate.json").exists():
-        spec_path = args.scan_dir / "vibegate.json"
+    baseline = args.scan_dir / "vibegate.json" if args.scan_dir else None
+    if baseline and baseline.is_file() and args.json_payload is None and not spec_path:
+        spec_path = baseline
 
     result: dict[str, Any] | None = None
     declared: dict[str, Any] | None = None
@@ -416,6 +423,13 @@ def main(argv: list[str] | None = None) -> int:
     if result is None and scan is None:
         p.print_help()
         return 0
+
+    if baseline and baseline.is_file() and result and result["tier"] == "RED":
+        if spec_path is None or not spec_path.samefile(baseline):
+            result["baseline_notice"] = (
+                "Saved vibegate.json unchanged. The next scan without --json or --spec "
+                "will use the saved answers and may give a different verdict."
+            )
 
     if args.output_json:
         print(json.dumps({"evaluation": result, "scan": scan}, indent=2))

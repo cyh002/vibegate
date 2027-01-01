@@ -2,10 +2,8 @@ name: VibeGate (Silent-on-Green Floor)
 
 on:
   pull_request:
-    paths: ["vibegate.py", "test_vibegate.py", "skill/**", "vibegate.json", "package.json", "pyproject.toml", "requirements*.txt", "docker-compose*.yml", "docker-compose*.yaml"]
   push:
     branches: [main, master]
-    paths: ["vibegate.py", "test_vibegate.py", "skill/**", "vibegate.json", "package.json", "pyproject.toml", "requirements*.txt", "docker-compose*.yml", "docker-compose*.yaml"]
   workflow_dispatch:
 
 jobs:
