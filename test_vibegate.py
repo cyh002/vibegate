@@ -1,6 +1,7 @@
 """Tests for single-file vibegate.py, including byte-identical skill sync check."""
 
 import io
+import re
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -10,12 +11,38 @@ import vibegate
 
 ROOT = Path(__file__).resolve().parent
 
+SECRET_PATTERNS = (
+    ("GitHub PAT", re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{30,}\b")),
+    ("GitHub Fine-Grained PAT", re.compile(r"\bgithub_pat_[A-Za-z0-9_]{30,}\b")),
+    ("AWS Access Key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
+    ("Google API Key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
+    ("OpenAI/Anthropic Key", re.compile(r"\bsk-(?:proj-|ant-)?[A-Za-z0-9_-]{24,}\b")),
+    ("Private Key Block", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
+)
+
 
 def all_no() -> dict[str, str]:
     return {k.id: "no" for k in vibegate.KILLERS}
 
 
 class TestVibeGate(unittest.TestCase):
+    def test_no_secrets_or_private_keys(self) -> None:
+        hits: list[str] = []
+        for path in ROOT.rglob("*"):
+            if ".git" in path.parts or "__pycache__" in path.parts or not path.is_file():
+                continue
+            rel = str(path.relative_to(ROOT))
+            if path.name == ".env" or path.name.startswith(".env."):
+                hits.append(f"{rel}: forbidden .env file")
+                continue
+            if path.resolve() == Path(__file__).resolve():
+                continue  # skip regex definitions in this test file
+            text = path.read_text(encoding="utf-8", errors="ignore")
+            for label, pat in SECRET_PATTERNS:
+                if pat.search(text):
+                    hits.append(f"{rel}: matched {label}")
+        self.assertEqual(hits, [], f"Potential secret/private info detected: {hits}")
+
     def test_anti_bloat_invariants(self) -> None:
         self.assertEqual(len(vibegate.KILLERS), 5, "Do not bloat past 5 objective killers without updating DESIGN_RATIONALE.md")
         line_count = len((ROOT / "vibegate.py").read_text(encoding="utf-8").splitlines())
