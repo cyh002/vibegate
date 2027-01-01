@@ -48,3 +48,5 @@ Protect my future attention. I can judge why I want a tool more easily than I ca
 2. Combine scan evidence + `README.md` / Compose files to run the 5-killer check via `--json` (with `--repo owner/repo` if forked/adopted). If you can't confirm that an upstream is abandoned, or that it builds today, answer `unknown`. Evidence other than the GitHub API is fine.
 3. For RED on existing systems, include accepting the legacy risk as an option. Never infer acceptance.
 4. For existing baselines, leave saved answers intact unless explicitly asked to replace them. For first-time setup requested by the user: run `--init-project . --json '<same JSON payload>'` (add `--repo owner/repo` if used in evaluation) and ask **once** to non-destructively append the 3-line tripwire to `AGENTS.md` (`--add-agents-tripwire .`).
+
+Background reading in the [project philosophy](https://github.com/cyh002/vibegate/blob/main/PHILOSOPHY.md) is optional.
