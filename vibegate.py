@@ -212,10 +212,21 @@ def scan_repo_dir(root: Path, declared_killers: dict[str, Any] | None = None) ->
             except OSError:
                 pass
         if name in ("package.json", "requirements.txt", "pyproject.toml", "pipfile"):
+            rel_parts = {p.lower() for p in path.relative_to(root).parts[:-1]}
+            if rel_parts & {"test", "tests", "__tests__", "e2e"}:
+                continue
             try:
-                low = path.read_text(encoding="utf-8", errors="ignore").lower()
+                raw_text = path.read_text(encoding="utf-8", errors="ignore")
             except OSError:
-                low = ""
+                raw_text = ""
+            if name == "package.json":
+                try:
+                    deps = json.loads(raw_text).get("dependencies") or {}
+                    low = " ".join(deps.keys()).lower()
+                except (json.JSONDecodeError, AttributeError):
+                    low = ""
+            else:
+                low = raw_text.lower()
             for lib in SCRAPING_LIBS:
                 if lib in low:
                     scraping_hits.append(f"{path.relative_to(root)} ({lib})")
