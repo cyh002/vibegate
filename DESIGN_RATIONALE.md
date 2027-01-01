@@ -85,6 +85,11 @@ A skeptical audit of v3.0 exposed 5 defects we immediately fixed:
   2. **`SPEC.md` (per personal repo):** Holds living decision memory, offload choices, and accepted legacy risks.
   3. **3-line `AGENTS.md` tripwire (strictly opt-in per personal repo):** Uses the universal `AGENTS.md` convention so any future agent session remembers to read `SPEC.md` before adding bloat.
 * **Rejected: Regex-scanning source code for hardcoded LLM model IDs.** Too noisy (false positives in comments/tests) for a 5-second config fix.
+* **Rejected (Independent Review Pushbacks):**
+  * *Mandatory per-answer free-text reasons in the GREEN receipt:* Turns a 1-line glanceable receipt into a 5-line paragraph and invites LLM rationalization prose. Fixing B1–B4 and fail-closed `unknown` is the real guard.
+  * *Adding a 4th `accepted` state with reason + expiry date & switching CI to `--strict`:* Adds state-machine/schema complexity to `vibegate.json` prematurely. Accepted legacy risks belong in human-readable `SPEC.md`, and CI stays advisory until real-world usage justifies `--strict`.
+  * *Scanning Compose files for `0.0.0.0` published ports:* Docker Compose binds `0.0.0.0` by default on `ports: ["8080:8080"]` even on LAN/Tailscale/firewall-gated homelab stacks (high false-positive rate).
+  * *Flagging `beautifulsoup4` as scraping:* Widely used for harmless local HTML parsing/templating, not just adversarial scraping.
 
 ---
 
@@ -93,3 +98,4 @@ A skeptical audit of v3.0 exposed 5 defects we immediately fixed:
 * **`v3.0.0` (Initial Freeze):** 5 objective killers, Offload-First philosophy, Adoption Mode, single-file `vibegate.py` (`397` LOC), byte-identical skill copy, silent-on-GREEN CI, and strict `AGENTS.md` maintainer gate.
 * **`v3.0.0` (Public Repo Hardening):** Added deterministic secret/private-key/`.env` scanner (`test_no_secrets_or_private_keys`) to `test_vibegate.py` (enforced by CI) and explicit no-secrets invariant to `AGENTS.md` without modifying `vibegate.py`.
 * **`v3.0.1` (Backtest Calibration):** Fixed `scan_repo_dir` false positives observed during 10-repo backtest (`tests/package.json` and `devDependencies.playwright` in E2E test suites) by skipping `test/`/`tests/`/`__tests__`/`e2e/` manifests and checking runtime `dependencies` only in `package.json`.
+* **`v3.0.2` (Independent Review Hardening):** Fixed reproduced workflow bugs B1–B4: `--init-project` now preserves evaluated `--json` answers, defaults omitted killers to `unknown`, lists triggered killers in `SPEC.md`, and refuses overwrite without `--force`; uninitialized `--scan-dir` reports scraping hits as advisories; `SKIP_DIRS` matches relative paths only and missing dirs exit `2`; live `--repo` ACTIVE status overrides false `upstream_abandoned=yes` claims; added `scrapy`, `curl_cffi`, and untagged Docker image detection; tightened `SKILL.md` triggers and `AGENTS.md` secret-scan wording.
