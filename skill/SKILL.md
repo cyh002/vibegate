@@ -49,4 +49,4 @@ Protect my future attention. I can judge why I want a tool more easily than I ca
 3. For RED on existing systems, include accepting the legacy risk as an option. Never infer acceptance.
 4. For existing baselines, leave saved answers intact unless explicitly asked to replace them. For first-time setup requested by the user: run `--init-project . --json '<same JSON payload>'` (add `--repo owner/repo` if used in evaluation) and ask **once** to non-destructively append the 3-line tripwire to `AGENTS.md` (`--add-agents-tripwire .`).
 
-Background reading in the [project philosophy](https://github.com/cyh002/vibegate/blob/main/PHILOSOPHY.md) is optional.
+The [project philosophy](https://github.com/cyh002/vibegate/blob/main/PHILOSOPHY.md) is optional for everyday evaluations. Read it before reviewing or changing VibeGate’s design.
