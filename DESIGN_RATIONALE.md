@@ -1,0 +1,93 @@
+# VibeGate Design Rationale & Decision Audit Trail
+
+> **Purpose of this document:** This is the complete, intentionally verbose audit trail of *why* VibeGate exists, *how* every rule was reached, and *which ideas were deliberately rejected*. Any human or AI agent proposing a change to `vibegate.py` or `skill/SKILL.md` **must read this entire document first** so we do not re-introduce rejected bloat, soften hard boundaries, or repeat mistakes we already solved.
+
+---
+
+## 1. The Core Problem (Origin Story)
+
+As a solo builder running a "one-person software factory" (building custom tools primarily for myself, such as an Android TV launcher, personal dashboards, or LLM gateway plugins), AI coding agents make **initial creation** cheap—which creates a dangerous **optimism trap**:
+
+1. I pitch a cool idea and believe it's easy because AI can write the code quickly.
+2. The AI agent nods along optimistically and builds it.
+3. **5–6 months later**, upstream APIs shift, scrapers break silently, dependencies rot, or security patching becomes a chore.
+4. The project becomes **abandonware**, meaning I wasted weeks for near-zero long-term ROI and was unfair to my future self.
+
+**The goal of VibeGate:** Establish a **deterministic maintenance floor** that stops me from building future-self traps, *without* creating questionnaire fatigue, over-engineered security boilerplate, or maintenance burden inside the gate itself.
+
+---
+
+## 2. Foundational Mental Model: Offload First, Code Second
+
+A central breakthrough in designing VibeGate is that **you do not solve maintenance risk by coding harder around it—you solve it by offloading the fragile parts**:
+
+### Lever A: Infra Offload (Delete Code Instead of Hardening It)
+* Exposing a personal app directly to the public internet forces you to write and maintain custom auth, session handling, rate limiting, input hardening, TLS, and indefinite CVE patching. The coding and breakage effort far outweighs the benefit for a single user.
+* **Decision:** Personal development assumes **narrow access** via local hardware, LAN, **Tailscale**, **Cloudflare Access**, or a locked-down **Nginx Proxy Manager (NPM) Reverse Proxy**.
+* **Separation of Gates:** *Personal development* is one gate; *publishing to the public internet* is a completely separate gate outside VibeGate. Do NOT merge them, and do NOT force an agent to write enterprise auth frameworks for a single-user tool behind Cloudflare Access or Tailscale.
+
+### Lever B: Wholesale OSS Offload ("Accept the Bloat to Kill Maintenance")
+* Early drafts penalized "heavy dependencies" and external containers. **We reversed that.**
+* **Rationale:** RAM and Docker image size are cheap; personal maintenance time is expensive. If a fragile capability (scraping, OAuth sync, media transcoding, RSS aggregation, LLM routing, document indexing) is already solved by an **actively maintained open-source repo** (e.g., `Jellyfin`, `Paperless-ngx`, `LiteLLM`, `RSSHub`, `changedetection.io`), **use it wholesale—bloat and all.**
+* **Encapsulation Rule:** Never edit the wholesale backend's source code or touch its private database. Talk to it through a thin adapter over its stable external interface (REST/CLI/webhook). Pin major Docker tags (never `:latest`) and keep each personal tool coupled to **1–2 wholesale backends max** to prevent "glue sprawl."
+
+### Lever C: Adoption Mode (Forking a *Dead* Repo ≠ Forking an *Active* Repo)
+* **Active Upstream + In-Tree Fork = HARD STOP (`active_fork`).** Every upstream security/feature patch causes endless merge conflicts.
+* **Abandoned / Archived Upstream + In-Tree Fork = `ADOPTION_MODE`.** Because there are no active maintainers left, merge-conflict risk drops to zero. Vibe-coding directly inside a dead repo is viable **if and only if**:
+  1. You actually need it.
+  2. You accept **Hard Detach** (zero future upstream security patches → keep it strictly local or behind Tailscale / Cloudflare Access / NPM RP).
+  3. **The adopted repo builds and runs cleanly today** (`broken_foundation` veto if dead dependencies/broken toolchains block day-1 builds).
+  4. Codebase size (`> 15,000 LOC`) is **not** a hard veto—AI can navigate large repos as long as they compile today and stay behind narrow access.
+
+---
+
+## 3. Why We Built VibeGate (GitHub Research Summary)
+
+Before writing code, we researched existing open-source tools on GitHub:
+* **`ossf/scorecard`** & **`ossf/criticality_score`** & **`ecosyste-ms/oss-metrics`**: Evaluate *upstream supply-chain hygiene and ecosystem activity*—useful as an **input** (we query `api.scorecard.dev` in `--repo`), but they do not evaluate *your* custom layer's maintenance burden.
+* **`debtmap` / `skylos` / `Sentinel`**: Post-hoc static code analyzers that run *after* you've already written the codebase and incurred the debt.
+* **Prompt-only AI skills (e.g., `technical-debt-auditor`)**: Pure Markdown checklists with no deterministic engine—vulnerable to **AI drift** and optimism bias.
+
+**Conclusion:** No existing repo provided a deterministic, zero-dependency, pre-build maintenance floor tailored to a solo builder.
+
+---
+
+## 4. Evolution History & Rejected Ideas (DO NOT RE-INTRODUCE!)
+
+### v1.0 → v2.0: Killed Subjective Scales (Anti-Classification Drift)
+* **What v1.0 had:** 8 dimensions scored on a `1–4` scale with weighted percentages.
+* **Why we killed it:** Even when the math is deterministic, letting an excited human or optimistic AI choose between "Level 2" and "Level 3" re-introduces classification drift.
+* **What replaced it:** Concrete binary **`yes` / `no` / `unknown`** factual checks, **fail-closed** (`unknown` is treated as `yes` until verified).
+
+### v2.0 → v3.0: Killed the 19-Probe Questionnaire (Anti-Fatigue)
+* **What v2.0 had:** 19 binary probes (ROI pre-gate, OS expiry, machine recovery, soft-risk AI discounts, weighted percentages, JSONL decision logs, ADRs).
+* **Why we killed it:**
+  1. **Questionnaire fatigue:** If an agent stops and asks 19 questions (or acts as a human approval gate), I will say *"shut up and just build it"* and disable the tool.
+  2. **Non-deterministic estimates:** Probes like *"will this take >1 weekend?"* are pure guesswork—every 3-week abandonware project starts as a "weekend idea."
+  3. **AI-solvable soft risks don't deserve gating:** LLM model ID swaps are a 5-second config change; small UI rewrites are disposable with AI; local hardware sideloading (Android TV / Linux) has no App Store gatekeeper.
+* **What replaced it:** **The 5 Objective 6-Month Killers** (`active_fork`, `raw_public_exposure`, `unoffloaded_adversarial_contract`, `broken_foundation`, `custom_stateful_plumbing`), inferred silently by the AI (asking **at most 1** clarifying question if genuinely ambiguous):
+  * **`GREEN`:** Prints a **1-line assumption receipt** (`VibeGate v3.0.0: GREEN [no active fork | local/narrow-gate | ...]`) so silent AI optimism is immediately visible in 1 second without slowing me down.
+  * **`RED`:** Interrupts **once** with a **3-line 6-Month Obituary** (why it dies → Infra or Wholesale OSS offload pivot → pivot or build as a throwaway spike?).
+
+### v3.0 → `/no-slop` Collapse: Killed Ceremony & Fixed 5 Real Bugs
+A skeptical audit of v3.0 exposed 5 defects we immediately fixed:
+1. **Collapsed 1,886 lines across 11 files into one single ~397-line `vibegate.py`:** Removed 6-module boilerplate, SHA-256 `fingerprint`, `evaluated_at`, `EXAMPLES` dict, and an 817-line copy-pasted bundle that could drift out of sync. `test_vibegate.py` now enforces byte-identical parity between `vibegate.py` and `skill/scripts/vibegate.py`.
+2. **Removed Compose DB false positive in `drift.py`:** Flagging `postgres`/`redis` in `docker-compose.yml` contradicted Wholesale OSS Offload (where Paperless-ngx or Immich legitimately owns its own Postgres container). Drift scanning now checks only **scraping libs in your manifests**, **unpinned `:latest` Docker tags**, and **`> 15,000` LOC**.
+3. **Removed `continue-on-error: true` from CI:** Swallowing all errors meant a missing `vibegate.py` crashed silently and looked `GREEN`. Now `vibegate.py --ci` exits `0` naturally on valid runs (silent on `GREEN`), so real script/environment crashes fail loudly.
+4. **Fixed stale v2.0 key in `inspect_github_repo()`:** Aligned to `context.upstream_abandoned` and wired upstream signals into rendered output.
+5. **Enforced Throwaway Spike Exemption:** Exploration spikes (testing a technology's limits without intending to keep it running long-term) are explicitly exempt from gating so guardrails never suffocate curiosity.
+
+### Explicitly Rejected Ideas (Do Not Re-Add Without Real-World Failure Proof)
+* **Rejected: LLM Worker in CI.** Adds cost, latency, and drift. CI must stay 100% deterministic Python stdlib.
+* **Rejected: Auto-generating custom per-project CI/lint rules on every decision (Lauren Tan's 11k-PR/mo Grok Bot method).** Right for a massive high-velocity team monorepo; overbuilding for a solo builder's 500-line personal tools. Only write a custom project check if an agent makes the *exact same mistake twice* in that repo.
+* **Rejected: Hardcoding VibeGate globally into every repo's `AGENTS.md`.** Work repos and spikes must stay untouched. Instead, use the 3-layer split:
+  1. **`SKILL.md` (`vibegate-evaluator`, global, on-demand):** Holds the workflow (Flow 1: Start New Repo; Flow 2: Retrofit Existing Repo).
+  2. **`SPEC.md` (per personal repo):** Holds living decision memory, offload choices, and accepted legacy risks.
+  3. **3-line `AGENTS.md` tripwire (strictly opt-in per personal repo):** Uses the universal `AGENTS.md` convention so any future agent session remembers to read `SPEC.md` before adding bloat.
+* **Rejected: Regex-scanning source code for hardcoded LLM model IDs.** Too noisy (false positives in comments/tests) for a 5-second config fix.
+
+---
+
+## 5. Change Log
+
+* **`v3.0.0` (Initial Freeze):** 5 objective killers, Offload-First philosophy, Adoption Mode, single-file `vibegate.py` (`397` LOC), byte-identical skill copy, silent-on-GREEN CI, and strict `AGENTS.md` maintainer gate.

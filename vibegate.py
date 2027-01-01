@@ -1,0 +1,397 @@
+#!/usr/bin/env python3
+"""vibegate.py — Offload-first, 5-killer deterministic maintenance floor (stdlib only)."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+import urllib.error
+import urllib.request
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+VERSION = "3.0.0"
+
+AGENTS_TRIPWIRE_MARKER = "## Personal Vibe-Code Guardrail"
+AGENTS_TRIPWIRE_BLOCK = (
+    "\n## Personal Vibe-Code Guardrail\n"
+    "Before adding dependencies, external DBs, custom auth, or public network exposure, "
+    "read `SPEC.md` and follow its offload/maintenance boundaries (or run `vibegate-evaluator`).\n"
+)
+
+
+@dataclass(frozen=True)
+class Killer:
+    id: str
+    title: str
+    receipt_ok: str
+    question: str
+    obituary: str
+    pivot: str
+    skip_when_adoption: bool = False
+
+
+KILLERS: tuple[Killer, ...] = (
+    Killer(
+        id="active_fork",
+        title="Active Upstream Fork",
+        receipt_ok="no active fork",
+        skip_when_adoption=True,
+        question="Are you editing source files inside an actively maintained upstream repo?",
+        obituary="Every upstream security/feature update creates rebase and merge-conflict debt.",
+        pivot="Run upstream untouched (Docker/package) behind a thin adapter/plugin, or adopt an abandoned repo.",
+    ),
+    Killer(
+        id="raw_public_exposure",
+        title="Raw Public Internet Exposure",
+        receipt_ok="local/narrow-gate",
+        question="Exposed to public internet WITHOUT a narrow infra gate (local, LAN, Tailscale, Cloudflare Access, or NPM RP)?",
+        obituary="Public exposure forces custom auth, hardening, and indefinite CVE patching.",
+        pivot="Infra Offload: put it behind Tailscale, Cloudflare Access, or NPM Reverse Proxy and delete custom auth.",
+    ),
+    Killer(
+        id="unoffloaded_adversarial_contract",
+        title="Unoffloaded Adversarial Contract",
+        receipt_ok="no custom scraping/2FA",
+        question="Does YOUR code implement web scraping, unofficial APIs, anti-bot/CAPTCHA, or cookie/2FA auth?",
+        obituary="DOM changes, bot checks, and expiring sessions silently break custom scrapers every 30-90 days.",
+        pivot="Wholesale OSS Offload: delegate to an active OSS container/repo behind a thin adapter, or use an official API/CSV.",
+    ),
+    Killer(
+        id="broken_foundation",
+        title="Broken Foundation / Upstream DB Coupling",
+        receipt_ok="clean foundation",
+        question="Touches upstream's private internal DB tables, OR (in Adoption Mode) fails to build/run cleanly today?",
+        obituary="Upstream schema migrations break private DB hooks, and dead toolchains trap you on day 1.",
+        pivot="Use upstream's public API/CLI with isolated sidecar state, or pick a base that builds cleanly today.",
+    ),
+    Killer(
+        id="custom_stateful_plumbing",
+        title="Custom Stateful Backend Plumbing",
+        receipt_ok="thin/offloaded state",
+        question="Are YOU building custom Postgres/MySQL/Redis/queue plumbing instead of flat files, SQLite, or an offloaded OSS backend?",
+        obituary="Weekend tool balloons into a multi-week product with DB migrations, upgrades, and glue sprawl.",
+        pivot="Use flat files / local SQLite, or offload wholesale to 1-2 active OSS containers with pinned major tags.",
+    ),
+)
+
+SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "dist", "build", "__pycache__", ".next", "target", "vendor"}
+SOURCE_EXTS = {".py", ".js", ".ts", ".tsx", ".jsx", ".go", ".rs", ".java", ".kt", ".swift", ".c", ".cpp", ".h", ".cs", ".rb", ".php", ".sh"}
+SCRAPING_LIBS = ("playwright", "puppeteer", "selenium", "cloudscraper", "undetected-chromedriver")
+LATEST_TAG_RE = re.compile(r"image\s*:\s*[\"']?([^\s\"']+:latest)\b", re.IGNORECASE)
+
+
+def _norm(val: Any) -> str:
+    if isinstance(val, bool):
+        return "yes" if val else "no"
+    if val is None:
+        return "unknown"
+    s = str(val).strip().lower()
+    if s in ("yes", "y", "true", "1"):
+        return "yes"
+    if s in ("no", "n", "false", "0"):
+        return "no"
+    if s in ("unknown", "u", "?", ""):
+        return "unknown"
+    raise ValueError(f"Invalid value {val!r}: expected yes, no, or unknown")
+
+
+def evaluate(
+    name: str,
+    killers: dict[str, Any],
+    context: dict[str, Any] | None = None,
+    upstream_info: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    context = context or {}
+    edits_raw = _norm(context.get("edits_upstream", "no"))
+    abandoned_raw = _norm(context.get("upstream_abandoned", "no"))
+    edits_upstream = edits_raw in ("yes", "unknown")
+    adoption_mode = edits_upstream and (abandoned_raw == "yes")
+
+    triggered: list[dict[str, Any]] = []
+    receipt_parts: list[str] = ["ADOPTION_MODE (hard-detach)"] if adoption_mode else []
+
+    for k in KILLERS:
+        if k.skip_when_adoption and adoption_mode:
+            continue
+        raw = "yes" if (k.id == "active_fork" and edits_upstream and not adoption_mode) else _norm(killers.get(k.id, "unknown"))
+        if raw in ("yes", "unknown"):
+            triggered.append(
+                {
+                    "id": k.id,
+                    "title": k.title,
+                    "fail_closed_unknown": raw == "unknown",
+                    "obituary": k.obituary,
+                    "pivot": k.pivot,
+                }
+            )
+        else:
+            receipt_parts.append(k.receipt_ok)
+
+    tier = "RED" if triggered else "GREEN"
+    receipt = (
+        f"VibeGate v{VERSION}: GREEN [{' | '.join(receipt_parts)}]"
+        if tier == "GREEN"
+        else f"VibeGate v{VERSION}: RED ({len(triggered)} killer(s) triggered)"
+    )
+    return {
+        "name": name,
+        "adoption_mode": adoption_mode,
+        "tier": tier,
+        "receipt": receipt,
+        "triggered": triggered,
+        "upstream_info": upstream_info,
+    }
+
+
+def _fetch_json(url: str, timeout: float = 6.0) -> dict[str, Any] | None:
+    req = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": f"vibegate/{VERSION}"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, ValueError):
+        return None
+
+
+def inspect_github_repo(repo_slug: str, timeout: float = 6.0) -> dict[str, Any]:
+    slug = repo_slug.strip().removeprefix("https://github.com/").strip("/")
+    if slug.count("/") != 1:
+        return {"repo": repo_slug, "status": "invalid", "error": "Expected 'owner/repo' format."}
+
+    gh = _fetch_json(f"https://api.github.com/repos/{slug}", timeout=timeout)
+    if gh is None:
+        return {"repo": slug, "status": "offline_or_rate_limited", "signals": ["GitHub API unreachable; infer manually."]}
+
+    days_since_push: int | None = None
+    if gh.get("pushed_at"):
+        try:
+            dt = datetime.fromisoformat(gh["pushed_at"].replace("Z", "+00:00"))
+            days_since_push = (datetime.now(timezone.utc) - dt).days
+        except ValueError:
+            pass
+
+    archived = bool(gh.get("archived", False))
+    abandoned = archived or (days_since_push is not None and days_since_push >= 365)
+    sc = _fetch_json(f"https://api.scorecard.dev/projects/github.com/{slug}", timeout=timeout)
+    scorecard = sc.get("score") if isinstance(sc, dict) else None
+
+    signals = [
+        f"Archived={archived}, last push={days_since_push}d ago -> {'ADOPTION candidate' if abandoned else 'ACTIVE upstream (do not fork in-tree)'}"
+    ]
+    if scorecard is not None:
+        signals.append(f"OpenSSF Scorecard: {scorecard}/10")
+
+    return {
+        "repo": slug,
+        "status": "ok",
+        "context": {"upstream_abandoned": "yes" if abandoned else "no"},
+        "scorecard_score": scorecard,
+        "signals": signals,
+    }
+
+
+def scan_repo_dir(root: Path, declared_killers: dict[str, Any] | None = None) -> dict[str, Any]:
+    root = root.resolve()
+    loc = 0
+    files = 0
+    scraping_hits: list[str] = []
+    latest_hits: list[str] = []
+
+    for path in root.rglob("*"):
+        if any(part in SKIP_DIRS for part in path.parts) or not path.is_file():
+            continue
+        name = path.name.lower()
+        if path.suffix.lower() in SOURCE_EXTS:
+            try:
+                loc += sum(1 for _ in path.open("r", encoding="utf-8", errors="ignore"))
+                files += 1
+            except OSError:
+                pass
+        if name in ("package.json", "requirements.txt", "pyproject.toml", "pipfile"):
+            try:
+                low = path.read_text(encoding="utf-8", errors="ignore").lower()
+            except OSError:
+                low = ""
+            for lib in SCRAPING_LIBS:
+                if lib in low:
+                    scraping_hits.append(f"{path.relative_to(root)} ({lib})")
+        if "compose" in name and path.suffix.lower() in (".yml", ".yaml"):
+            try:
+                text = path.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                text = ""
+            for m in LATEST_TAG_RE.finditer(text):
+                latest_hits.append(f"{path.relative_to(root)} ({m.group(1)})")
+
+    drifts: list[dict[str, Any]] = []
+    if declared_killers is not None and scraping_hits:
+        if _norm(declared_killers.get("unoffloaded_adversarial_contract", "no")) == "no":
+            drifts.append({"killer_id": "unoffloaded_adversarial_contract", "evidence": sorted(set(scraping_hits))})
+
+    advisories: list[str] = []
+    if loc > 15_000:
+        advisories.append(f"Source size is {loc:,} lines across {files} files (>15,000 LOC).")
+    if latest_hits:
+        advisories.append("Unpinned ':latest' Docker tags (pin major tags): " + ", ".join(sorted(set(latest_hits))))
+
+    return {"source_files": files, "source_loc": loc, "drifts": drifts, "advisories": advisories}
+
+
+def add_agents_tripwire(target_dir: Path) -> str:
+    p = target_dir / "AGENTS.md"
+    if p.exists():
+        content = p.read_text(encoding="utf-8")
+        if AGENTS_TRIPWIRE_MARKER in content:
+            return f"unchanged ({p} already has tripwire)"
+        p.write_text(content.rstrip() + "\n" + AGENTS_TRIPWIRE_BLOCK, encoding="utf-8")
+        return f"appended 3-line tripwire to {p}"
+    p.write_text("# AGENTS.md\n" + AGENTS_TRIPWIRE_BLOCK, encoding="utf-8")
+    return f"created {p} with 3-line tripwire"
+
+
+def init_project(target_dir: Path, name: str, add_tripwire: bool = False) -> dict[str, str]:
+    target_dir.mkdir(parents=True, exist_ok=True)
+    spec_json = target_dir / "vibegate.json"
+    spec_json.write_text(
+        json.dumps(
+            {
+                "name": name,
+                "context": {"edits_upstream": "no", "upstream_abandoned": "no"},
+                "killers": {k.id: "no" for k in KILLERS},
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    spec_md = target_dir / "SPEC.md"
+    if not spec_md.exists():
+        spec_md.write_text(
+            f"# SPEC.md — {name}\n\n"
+            "## Maintenance & Offload Contract\n"
+            "- **Scope:** Personal single-user tool (development gate only; public publishing is a separate gate).\n"
+            "- **Infra Offload:** Local / Tailscale / Cloudflare Access / NPM RP. Do NOT add custom auth.\n"
+            "- **Wholesale OSS Offload:** Delegate fragile backends to active OSS containers with pinned major tags.\n"
+            "- **State:** Stateless / flat files / local SQLite only.\n"
+            "- **Accepted Legacy Risks:** None.\n",
+            encoding="utf-8",
+        )
+        md_status = f"created {spec_md}"
+    else:
+        md_status = f"kept existing {spec_md}"
+
+    out = {"vibegate_json": f"wrote {spec_json}", "spec_md": md_status}
+    if add_tripwire:
+        out["agents_md"] = add_agents_tripwire(target_dir)
+    return out
+
+
+def render(result: dict[str, Any] | None, scan: dict[str, Any] | None, ci: bool) -> str:
+    lines: list[str] = []
+    if result:
+        if result["tier"] == "GREEN":
+            if not ci:
+                lines.append(f"`{result['receipt']}`")
+                if result["adoption_mode"]:
+                    lines.append("> *Adoption Mode:* Hard Detach accepted — keep local or behind Tailscale / CF Access / NPM RP.")
+        else:
+            lines.append(f"### `{result['receipt']}` — {result['name']}")
+            for k in result["triggered"]:
+                unk = " *(fail-closed from `unknown`)*" if k["fail_closed_unknown"] else ""
+                lines.append(f"- **{k['title']}**{unk}")
+                lines.append(f"  - **Why it dies in 6 months:** {k['obituary']}")
+                lines.append(f"  - **Offload pivot:** {k['pivot']}")
+            lines.append("\n**Your call:** Take the offload pivot above, or proceed anyway as a throwaway spike?")
+
+        if result.get("upstream_info") and not ci:
+            u = result["upstream_info"]
+            lines.append(f"- **Upstream (`{u.get('repo')}`):** " + "; ".join(u.get("signals", [])))
+
+    if scan and (scan["drifts"] or scan["advisories"] or not ci):
+        if scan["drifts"] or scan["advisories"]:
+            lines.append("\n### VibeGate Repo Drift Warning")
+            for d in scan["drifts"]:
+                lines.append(f"- **DRIFT (`{d['killer_id']}`):** declared `no`, found {', '.join(d['evidence'])}")
+            for adv in scan["advisories"]:
+                lines.append(f"- **Advisory:** {adv}")
+        elif not ci:
+            lines.append(f"Repo scan: {scan['source_loc']:,} LOC across {scan['source_files']} files (CLEAN)")
+
+    return "\n".join(lines).strip()
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="vibegate.py", description="5-killer deterministic maintenance floor.")
+    p.add_argument("--rubric", action="store_true", help="Print the 5 killers.")
+    p.add_argument("--init-project", type=Path, metavar="DIR", help="Create vibegate.json + SPEC.md in DIR.")
+    p.add_argument("--name", help="Project name for --init-project.")
+    p.add_argument("--add-agents-tripwire", type=Path, nargs="?", const=Path("."), metavar="DIR", help="Append 3-line tripwire to DIR/AGENTS.md.")
+    p.add_argument("--scan-dir", type=Path, metavar="DIR", help="Scan DIR for drift (+ evaluate DIR/vibegate.json if present).")
+    p.add_argument("--ci", action="store_true", help="Silent when GREEN and CLEAN.")
+    p.add_argument("--strict", action="store_true", help="Exit 1 on RED or drift (default: exit 0).")
+    p.add_argument("--repo", help="Inspect GitHub repo ('owner/repo') via public API + OpenSSF Scorecard.")
+    p.add_argument("--repo-only", action="store_true", help="Print GitHub repo inspection JSON and exit.")
+    p.add_argument("--spec", type=Path, help="Path to vibegate.json.")
+    p.add_argument("--json", dest="json_payload", help="Inline JSON payload with name, context, killers.")
+    p.add_argument("--output-json", action="store_true", help="Print raw JSON output.")
+    args = p.parse_args(argv)
+
+    if args.rubric:
+        for i, k in enumerate(KILLERS, 1):
+            print(f"{i}. {k.id}: {k.question}\n   Pivot: {k.pivot}")
+        return 0
+
+    if args.init_project:
+        print(json.dumps(init_project(args.init_project, args.name or args.init_project.resolve().name, args.add_agents_tripwire is not None), indent=2))
+        return 0
+
+    if args.add_agents_tripwire is not None:
+        print(add_agents_tripwire(args.add_agents_tripwire))
+        return 0
+
+    upstream = inspect_github_repo(args.repo) if args.repo else None
+    if args.repo_only:
+        if not upstream:
+            print("Error: --repo-only requires --repo owner/name", file=sys.stderr)
+            return 2
+        print(json.dumps(upstream, indent=2))
+        return 0
+
+    spec_path = args.spec
+    if args.scan_dir and not spec_path and (args.scan_dir / "vibegate.json").exists():
+        spec_path = args.scan_dir / "vibegate.json"
+
+    result: dict[str, Any] | None = None
+    declared: dict[str, Any] | None = None
+    if spec_path:
+        data = json.loads(spec_path.read_text(encoding="utf-8"))
+        declared = data["killers"]
+        result = evaluate(data.get("name", spec_path.stem), declared, data.get("context"), upstream)
+    elif args.json_payload:
+        data = json.loads(args.json_payload)
+        declared = data["killers"]
+        result = evaluate(data.get("name", "Untitled"), declared, data.get("context"), upstream)
+
+    scan = scan_repo_dir(args.scan_dir, declared) if args.scan_dir else None
+    if result is None and scan is None:
+        p.print_help()
+        return 0
+
+    if args.output_json:
+        print(json.dumps({"evaluation": result, "scan": scan}, indent=2))
+    else:
+        text = render(result, scan, args.ci)
+        if text:
+            print(text)
+
+    if args.strict and ((result and result["tier"] == "RED") or (scan and scan["drifts"])):
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

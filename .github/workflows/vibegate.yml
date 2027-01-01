@@ -1,0 +1,28 @@
+name: VibeGate (Silent-on-Green Floor)
+
+on:
+  pull_request:
+    paths: ["vibegate.json", "package.json", "pyproject.toml", "requirements*.txt", "docker-compose*.yml", "docker-compose*.yaml"]
+  push:
+    branches: [main, master]
+    paths: ["vibegate.json", "package.json", "pyproject.toml", "requirements*.txt", "docker-compose*.yml", "docker-compose*.yaml"]
+  workflow_dispatch:
+
+jobs:
+  vibegate-floor:
+    runs-on: ubuntu-latest
+    # No continue-on-error: vibegate.py exits 0 by default (non-blocking),
+    # so real crashes/missing scripts fail loudly instead of silently passing.
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Enforce VibeGate Invariants (Tests)
+        run: python3 -m unittest test_vibegate.py -v
+      - name: Run VibeGate Silent-on-Green Floor
+        run: |
+          # In OTHER personal repos, fetch the single file first:
+          # curl -fsSL https://raw.githubusercontent.com/<you>/vibegate/main/vibegate.py -o /tmp/vibegate.py
+          # python3 /tmp/vibegate.py --scan-dir . --ci >> "$GITHUB_STEP_SUMMARY"
+          python3 vibegate.py --scan-dir . --ci >> "$GITHUB_STEP_SUMMARY"
