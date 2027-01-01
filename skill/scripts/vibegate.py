@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-VERSION = "3.0.4"
+VERSION = "3.0.5"
 
 AGENTS_TRIPWIRE_MARKER = "## Personal Vibe-Code Guardrail"
 AGENTS_TRIPWIRE_BLOCK = (
@@ -317,7 +317,7 @@ def render(result: dict[str, Any] | None, scan: dict[str, Any] | None, ci: bool)
             if not ci:
                 lines.append(f"`{result['receipt']}`")
                 if result["adoption_mode"]:
-                    lines.append("> *Adoption Mode:* Hard Detach accepted — keep local or behind Tailscale / CF Access / auth-gated NPM RP.")
+                    lines.append("> *Adoption Mode:* You own future fixes — keep local or behind Tailscale / CF Access / auth-gated NPM RP.")
         else:
             lines.append(f"### `{result['receipt']}` — {result['name']}")
             for k in result["triggered"]:
@@ -357,8 +357,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--strict", action="store_true", help="Exit 1 on RED or drift (default: exit 0).")
     p.add_argument("--repo", help="Inspect GitHub repo ('owner/repo') via public API + OpenSSF Scorecard.")
     p.add_argument("--repo-only", action="store_true", help="Print GitHub repo inspection JSON and exit.")
-    p.add_argument("--spec", type=Path, help="Path to vibegate.json.")
-    p.add_argument("--json", dest="json_payload", help="Inline JSON payload with name, context, killers.")
+    source = p.add_mutually_exclusive_group()
+    source.add_argument("--spec", type=Path, help="Path to vibegate.json.")
+    source.add_argument("--json", dest="json_payload", help="Inline JSON payload with name, context, killers.")
     p.add_argument("--output-json", action="store_true", help="Print raw JSON output.")
     args = p.parse_args(argv)
 
@@ -392,7 +393,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     spec_path = args.spec
-    if args.scan_dir and not spec_path and (args.scan_dir / "vibegate.json").exists():
+    if args.scan_dir and args.json_payload is None and not spec_path and (args.scan_dir / "vibegate.json").exists():
         spec_path = args.scan_dir / "vibegate.json"
 
     result: dict[str, Any] | None = None
@@ -401,7 +402,7 @@ def main(argv: list[str] | None = None) -> int:
         data = json.loads(spec_path.read_text(encoding="utf-8"))
         declared = data["killers"]
         result = evaluate(data.get("name", spec_path.stem), declared, data.get("context"), upstream)
-    elif args.json_payload:
+    elif args.json_payload is not None:
         data = json.loads(args.json_payload)
         declared = data["killers"]
         result = evaluate(data.get("name", "Untitled"), declared, data.get("context"), upstream)

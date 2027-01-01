@@ -1,8 +1,12 @@
 # VibeGate (`vibegate.py`)
 
-One single zero-dependency Python file (under 450 lines) implementing an offload-first, 5-killer deterministic maintenance floor for solo builders.
+I use VibeGate to catch maintenance work I tend to overlook when I’m excited about a project. I’ll pay for a service if it saves me repeated troubleshooting. I also want room to experiment without committing to keeping every prototype alive.
 
-**Scope:** Individuals and small teams with limited capacity to own long-term maintenance, for any kind of application. Skip it for throwaway spikes. Where organizational or enterprise requirements apply, those take precedence. VibeGate is an advisory maintenance gate, not a security or safety proof.
+### Who this is for
+
+I design this for myself. I publish it so others can read the reasoning and clone the repo. I decide what belongs here based on how it works in my own projects. I make no commitment to support other workflows.
+
+The five checks run in one Python file using the standard library. I skip throwaway experiments and reassess before relying on them. The verdict is advisory and provides no security or safety guarantee.
 
 - **Full Decision Audit Trail & Rejected Ideas:** Read [`DESIGN_RATIONALE.md`](DESIGN_RATIONALE.md) before proposing any changes.
 - **Strict Maintainer Gate for AI Agents:** Read [`AGENTS.md`](AGENTS.md) — agents are forbidden from self-modifying rules without explicit human sign-off.
@@ -46,3 +50,7 @@ python3 vibegate.py --repo owner/name --repo-only
 ```
 
 **Reading the output:** `unknown` counts as RED. GREEN means no killer was declared in your answers, not that the project is worth building. No output from `--ci` does not mean GREEN: without a `vibegate.json`, nothing was evaluated. A drift warning means the scan disagrees with your saved answers, so recheck them.
+
+Reassess a prototype before you start depending on it. For example, before scheduling a manual export, check what happens if it misses a run and whether you still need the scheduler.
+
+With `--scan-dir`, explicit `--json` answers apply to both evaluation and drift detection for that run. Saved answers stay intact. Choose either `--spec` or `--json` when specifying answers.
