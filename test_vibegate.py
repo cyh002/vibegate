@@ -5,7 +5,7 @@ import json
 import re
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -55,6 +55,31 @@ class TestVibeGate(unittest.TestCase):
             (ROOT / "vibegate.py").read_bytes(),
             (ROOT / "skill" / "scripts" / "vibegate.py").read_bytes(),
         )
+
+    def test_scan_uses_explicit_answers_without_changing_baseline(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            vibegate.init_project(root, "Saved", all_no())
+            spec = root / "vibegate.json"
+            original = spec.read_bytes()
+            fresh = dict(all_no(), raw_public_exposure="yes", unoffloaded_adversarial_contract="yes")
+            (root / "requirements.txt").write_text("scrapy\n", encoding="utf-8")
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = vibegate.main(["--scan-dir", tmp, "--json", json.dumps({"killers": fresh}),
+                                    "--strict", "--output-json"])
+            result = json.loads(buf.getvalue())
+            self.assertEqual(rc, 1)
+            self.assertEqual(result["evaluation"]["tier"], "RED")
+            self.assertEqual(result["scan"]["drifts"], [])
+            self.assertEqual(spec.read_bytes(), original)
+
+    def test_explicit_spec_and_json_conflict(self) -> None:
+        with redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as exc:
+            vibegate.main(["--spec", "unused.json", "--json", "{}"])
+        self.assertEqual(exc.exception.code, 2)
+        self.assertIn("--json", err.getvalue())
+        self.assertIn("--spec", err.getvalue())
 
     def test_green_receipt_and_fail_closed_unknown(self) -> None:
         g = vibegate.evaluate("TV Launcher", all_no())

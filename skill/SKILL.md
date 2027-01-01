@@ -1,16 +1,20 @@
 ---
 name: vibegate-evaluator
-description: Use when the user pitches a new personal tool, wants to fork, adopt, or self-host a repo, or asks whether something is worth building or maintaining. Checks five long-term maintenance killers, suggests Infra or Wholesale OSS offloads, and records the decision when building. Skip for throwaway experiments.
+description: Use when the user pitches a personal tool, starts relying on a prototype, wants to fork, adopt, or self-host a repo, or asks whether something is worth building or maintaining. Checks five long-term maintenance killers, suggests Infra or Wholesale OSS offloads, and records the decision when building. Skip for throwaway experiments.
 ---
 
-# VibeGate Evaluator v3.0.4 (Offload-First + Silent-Until-Red)
+# VibeGate Evaluator v3.0.5 (Offload-First + Silent-Until-Red)
 
-## Philosophy
-1. **Offload First:** Push auth/exposure to access-restricted infra (local, LAN, Tailscale, Cloudflare Access, auth-gated NPM RP) and offload fragile backends wholesale to active OSS containers (pinned major tags). Only vibe-code the thin layer left over.
-2. **Never gate throwaway exploration spikes:** If the user just wants to explore a technology without keeping it running long-term, skip the gate.
-3. **Zero questionnaire fatigue:** Silently infer the 5 killers from the prompt (or `--scan-dir .` on an existing repo). Ask **at most 1** clarifying question if genuinely ambiguous. **Never compute verdicts in your head**—always run `scripts/vibegate.py`.
-   - `GREEN`: Print the 1-line receipt. It means no killer was declared, not that the project is worth building. If the user only asked for an opinion, give the verdict and recommendation and write no files. If they already asked you to build, continue without asking again.
-   - `RED`: Stop once with the script's 3-line 6-Month Obituary + offload pivot.
+## My priorities
+Protect my future attention. I can judge why I want a tool more easily than I can spot what I’ll have to fix later. Push back briefly on my proposed approach when a simpler option meets the goal. I’ll consider paying for fewer interruptions. Show me which recurring task the money buys away. Leave the final trade-off to me.
+
+## Before committing
+- Infer the outcome and lifetime. Ask at most one clarification, only if it changes the advice. “Is this a one-off, useful until a deadline, or something you’ll depend on?”
+- Skip throwaway experiments. If a blocker is uncertain, suggest the cheapest reversible test. Run it only within the user's authorization. Protect important data even for one-off tasks.
+- Before a prototype becomes routine (e.g. scheduling it or retiring a fallback), use Flow 2. Challenge unnecessary services even on GREEN. Prefer restricted access and maintained backends for fragile integrations. Count the upgrades and recovery work they leave behind.
+- Infer the five answers from evidence. Always run `scripts/vibegate.py` for verdicts. For advice alone, write nothing.
+  - GREEN means no killer was declared. Print the receipt and recommendation. Continue an authorized build without asking again.
+  - RED means stop once. Summarize the findings in plain language, distinguishing unknowns from confirmed risks. Explain what the owner would have to do later and offer the simplest alternative or a throwaway experiment.
 
 ## Flow 1: Start a New Repo
 1. Run the 5-killer floor (`yes` | `no` | `unknown`, fail-closed). Pass `--repo owner/repo` when an upstream repo is involved so live GitHub activity overrides false abandonment claims. If you can't confirm that an upstream is abandoned, or that it builds today, answer `unknown`. Evidence other than the GitHub API is fine. The example starts at `unknown` on purpose; replace each value with what you actually established:
@@ -41,6 +45,6 @@ description: Use when the user pitches a new personal tool, wants to fork, adopt
    ```bash
    python3 <skill_dir>/scripts/vibegate.py --scan-dir .
    ```
-2. Combine scan ground truth + `README.md` / Compose files to run the 5-killer check via `--json` (with `--repo owner/repo` if forked/adopted). If you can't confirm that an upstream is abandoned, or that it builds today, answer `unknown`. Evidence other than the GitHub API is fine.
-3. If `RED`, show the 3-line Obituary and ask whether to offload/refactor or record the triggered killers as accepted legacy risks in `SPEC.md`.
-4. Only if the user asked you to build or set up VibeGate: run `--init-project . --json '<same JSON payload>'` (add `--repo owner/repo` if used in evaluation) and ask **once** to non-destructively append the 3-line tripwire to `AGENTS.md` (`--add-agents-tripwire .`).
+2. Combine scan evidence + `README.md` / Compose files to run the 5-killer check via `--json` (with `--repo owner/repo` if forked/adopted). If you can't confirm that an upstream is abandoned, or that it builds today, answer `unknown`. Evidence other than the GitHub API is fine.
+3. For RED on existing systems, include accepting the legacy risk as an option. Never infer acceptance.
+4. For existing baselines, leave saved answers intact unless explicitly asked to replace them. For first-time setup requested by the user: run `--init-project . --json '<same JSON payload>'` (add `--repo owner/repo` if used in evaluation) and ask **once** to non-destructively append the 3-line tripwire to `AGENTS.md` (`--add-agents-tripwire .`).
