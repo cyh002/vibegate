@@ -91,3 +91,4 @@ A skeptical audit of v3.0 exposed 5 defects we immediately fixed:
 ## 5. Change Log
 
 * **`v3.0.0` (Initial Freeze):** 5 objective killers, Offload-First philosophy, Adoption Mode, single-file `vibegate.py` (`397` LOC), byte-identical skill copy, silent-on-GREEN CI, and strict `AGENTS.md` maintainer gate.
+* **`v3.0.0` (Public Repo Hardening):** Added deterministic secret/private-key/`.env` scanner (`test_no_secrets_or_private_keys`) to `test_vibegate.py` (enforced by CI) and explicit no-secrets invariant to `AGENTS.md` without modifying `vibegate.py`.

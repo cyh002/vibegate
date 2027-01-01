@@ -14,6 +14,7 @@ Before proposing or making **any** edit to `vibegate.py`, `skill/SKILL.md`, `ski
 
 ## Hard Invariants (Enforced by `test_vibegate.py` & CI)
 
+- **No secrets or private information (PUBLIC REPO):** NEVER commit or push API keys, tokens, `.env` files, private SSH/TLS keys, personal Tailscale/home domains, internal IPs, or personal data. Enforced deterministically by `test_no_secrets_or_private_keys` in `test_vibegate.py` and CI.
 - **Zero external dependencies:** Python 3.10+ standard library only (`vibegate.py` must never import third-party packages).
 - **Single-file ceiling:** Keep `vibegate.py` as one file and `<= 450` lines (enforced by unit test).
 - **Exactly 5 objective killers:** `len(KILLERS) == 5` (enforced by unit test; prevents probe bloat).
