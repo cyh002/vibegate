@@ -92,3 +92,4 @@ A skeptical audit of v3.0 exposed 5 defects we immediately fixed:
 
 * **`v3.0.0` (Initial Freeze):** 5 objective killers, Offload-First philosophy, Adoption Mode, single-file `vibegate.py` (`397` LOC), byte-identical skill copy, silent-on-GREEN CI, and strict `AGENTS.md` maintainer gate.
 * **`v3.0.0` (Public Repo Hardening):** Added deterministic secret/private-key/`.env` scanner (`test_no_secrets_or_private_keys`) to `test_vibegate.py` (enforced by CI) and explicit no-secrets invariant to `AGENTS.md` without modifying `vibegate.py`.
+* **`v3.0.1` (Backtest Calibration):** Fixed `scan_repo_dir` false positives observed during 10-repo backtest (`tests/package.json` and `devDependencies.playwright` in E2E test suites) by skipping `test/`/`tests/`/`__tests__`/`e2e/` manifests and checking runtime `dependencies` only in `package.json`.

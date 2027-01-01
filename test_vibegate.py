@@ -85,6 +85,15 @@ class TestVibeGate(unittest.TestCase):
             self.assertEqual([x["killer_id"] for x in scan["drifts"]], ["unoffloaded_adversarial_contract"])
             self.assertTrue(any(":latest" in a for a in scan["advisories"]))
 
+    def test_playwright_in_tests_and_devdeps_not_flagged(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            (d / "package.json").write_text('{"devDependencies": {"playwright": "^1.48.0"}}\n', encoding="utf-8")
+            (d / "tests").mkdir()
+            (d / "tests" / "package.json").write_text('{"dependencies": {"playwright": "^1.48.0"}}\n', encoding="utf-8")
+            scan = vibegate.scan_repo_dir(d, all_no())
+            self.assertEqual(scan["drifts"], [])
+
     def test_init_project_idempotent_tripwire_and_silent_ci(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp)
